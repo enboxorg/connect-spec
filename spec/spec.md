@@ -457,6 +457,11 @@ module `https://identity.foundation/modules/connect`. It holds at most one
 {
   "module": "https://identity.foundation/modules/connect",
   "published": true,
+  "metadata": {
+    "title": "Connect",
+    "description": "Wallet discovery information published by an identity owner.",
+    "agentGuidance": "Stores a publicly readable singleton `wallet` record listing web wallet URLs (`webWallets`) associated with the DID for app-to-wallet discovery. Managed by wallet setup and connection flows rather than general record capture; wallet secrets and application data stay outside this module."
+  },
   "types": {
     "wallet": {
       "schema": "https://identity.foundation/schemas/connect/wallet",
@@ -549,7 +554,7 @@ application announces a local DWN server; see the DWN Transport Protocol.
   - `version` — the number `1`.
   - `audience` — an `https:` URL of at most 2048 characters with no user information, query, or fragment, written in its normalized form (either the bare origin, or the form a URL parser serializes it to).
   - `challenge` — 22 to 128 base64url characters, issued by the relying service for one use.
-- `permissionRequests` — ****REQUIRED****. An array of `{ moduleDefinition, permissionScopes }` objects with no other properties. `moduleDefinition` is a DWN module definition; `permissionScopes` is an array of DWN permission scopes for that module (see [Permission Model](#permission-model)). It is `[]` when `requestType` is `"authenticate"`.
+- `permissionRequests` — ****REQUIRED****. An array of `{ moduleDefinition, permissionScopes }` objects with no other properties. `moduleDefinition` is an authored DWN module definition (without wallet-supplied `$keyAgreement` or `$encryption`); `permissionScopes` is an array of DWN permission scopes for that module (see [Permission Model](#permission-model)). It is `[]` when `requestType` is `"authenticate"`.
 - `requestedSessionTtlSeconds` — ****OPTIONAL****. The grant lifetime the application would like, in seconds. Advisory. It ****MUST**** be a finite number that rounds down to at least 1. Not allowed with `"authenticate"`.
 - `delegateDid` — ****OPTIONAL****. A DID the application already controls and wants the grants issued to. ****REQUIRED**** for `"refresh"`; not allowed with `"authenticate"`; not allowed when `reply.mode` is `"redirect"` unless `requestType` is `"refresh"`. When omitted on `"connect"`, the wallet creates a new delegate DID and returns its keys in `delegatePortableDid`.
 - `requestType` — ****OPTIONAL****. `"connect"` (the default), `"refresh"`, or `"authenticate"`.
@@ -1072,12 +1077,11 @@ The work has an order, because each step depends on the one before. A wallet
 A wallet first checks the request, and refuses it if any check fails:
 
 1. If `expectedProviderDid` is set, the identity that answers ****MUST**** be that DID.
-2. Every `moduleDefinition` is a valid DWN module definition with a normalized module URI, and no module appears twice.
-3. No `moduleDefinition` contains `$keyAgreement` or `$encryption` anywhere. Encryption keys always come from the wallet.
-4. Every scope in `permissionScopes` is a valid DWN permission scope whose `module` equals its `moduleDefinition.module`.
-5. No scope is `Modules`/`Configure`. The wallet installs modules itself; it does not delegate that.
-6. `requestedSessionTtlSeconds`, if present (and not overridden by a wallet-approved TTL), is finite and rounds down to at least 1.
-7. If the request contains `authentication`, the checks in [Wallet and Verifier Requirements](#wallet-and-verifier-requirements) pass.
+2. Every `moduleDefinition` is a valid *authored definition* (normalized module URI, no duplicate modules, satisfying DWN structure and policy rules with no `$keyAgreement` or `$encryption` anywhere — encryption keys always come from the wallet).
+3. Every scope in `permissionScopes` is a valid DWN permission scope whose `module` equals its `moduleDefinition.module`.
+4. No scope is `Modules`/`Configure` (the wallet installs modules itself), and no scope is `Records`/`Query`, `Records`/`Subscribe`, or `Records`/`Count` (clients ****MUST**** request `Records`/`Read` instead).
+5. `requestedSessionTtlSeconds`, if present (and not overridden by a wallet-approved TTL), is finite and rounds down to at least 1.
+6. If the request contains `authentication`, the checks in [Wallet and Verifier Requirements](#wallet-and-verifier-requirements) pass.
 
 ### The Delegate
 
@@ -1129,11 +1133,13 @@ on any type, or `$role: true` on any path in `structure`), the wallet derives
 the owner's module and path keys as the
 [DWN specification](https://dwn-spec.pages.dev#module-keys) defines and injects
 `$keyAgreement` onto **both** top-level `definition.$keyAgreement` **and every
-non-`$ref` rule set in `structure`**.
+non-`$ref` rule set in `structure`**. Before installation, the prepared
+definition ****MUST**** satisfy all DWN `ModulesConfigure` validation rules
+(including required `$keyAgreement` keys).
 
-Two definitions have the same *authored policy* when they match apart from
-`$keyAgreement`, `$encryption`, and top-level `metadata` (nested record types
-named `metadata` are part of the policy).
+Two definitions have the same *authored policy* when they match under
+[Module Policy Equality](https://dwn-spec.pages.dev#module-policy-equality) in
+the DWN specification.
 
 | Installed on the owner's node | The wallet |
 |---|---|
@@ -1143,19 +1149,21 @@ named `metadata` are part of the policy).
 | A different authored policy | ****MUST NOT**** replace it unless the user explicitly approves the replacement |
 | Any definition whose `$keyAgreement` keys are not the owner's | ****MUST**** refuse the request |
 
-When a module is already installed with the same authored policy, a wallet
-****SHOULD**** display the owner's installed `metadata` rather than the
-requester's.
+When a module is already installed on the owner's nodes with the same authored
+policy, a wallet preserves the owner's existing `metadata` and ****SHOULD****
+display it rather than the requester's.
 
 A module that is requested with no scopes and is named in another requested
 module's `uses` is a dependency. If it is already installed, the installed
-definition is kept. A module ****MUST**** be installed after the modules it
-`uses`.
+definition is kept provided its imported module contracts remain compatible
+with every explicit consumer's requested imports. A module ****MUST**** be
+installed after every module it `uses`, propagating any already-installed
+`uses` prerequisites to remote endpoints that lack them before configuring the
+dependent module.
 
-The wallet installs each module on its own node and on the owner's remote
-endpoints. Before it continues, it ****MUST**** confirm, by querying, that
-every endpoint it could reach now holds the definition, and it ****MUST****
-have reached at least one.
+The wallet installs each module on the owner's endpoints. Before it continues,
+it ****MUST**** confirm, by querying, that every endpoint it could reach now
+holds the definition, and it ****MUST**** have reached at least one.
 
 ### Session Grants (required)
 
@@ -1176,25 +1184,49 @@ they do not hold authorizes nothing.
 
 ### Grant Keys (required)
 
-A grant conveys authority but no keys. A module needs grant keys whenever its
-definition requires key agreement (`encryptionRequired: true` on any type, or
-`$role: true` on any path) and the request asks for at least one
-`Records`/`Read` scope on that module. For each such module, the wallet
-inspects every grant-key-eligible session grant issued for it — both
-`Records`/`Read` and `Records`/`Write` grants (see
-[Grant Key Coverage](https://dwn-spec.pages.dev#grant-key-coverage)) — and
-writes one grant key record for every key those grants cover.
+A grant conveys authority (see
+[Grant Key Coverage](https://dwn-spec.pages.dev#grant-key-coverage) in the DWN
+specification) but no decryption keys. For each session grant **without a
+`contextId` restriction** on a module that requires key agreement
+(`encryptionRequired: true` on any type, or `$role: true` on any path), the
+wallet delivers the following keys:
 
-- For a delegate the wallet created, the records are `grantKey` records,
+| Scope (no `contextId`) | Keys to deliver per grant |
+|---|---|
+| `Records`/`Read` on the whole module (`modulePath` omitted) | The module key |
+| `Records`/`Read` on a subtree (`modulePath` set) | The subtree key and the distinct local role keys named by read actions in that subtree |
+| `Records`/`Write` | Only local role keys at or below `modulePath`, or all local role keys when `modulePath` is omitted |
+
+For each grant, the wallet writes one record for each distinct key in the
+table. If two grants require the same key, the wallet writes a separate record
+for each grant, using that grant's ID. An empty delivery set requires no grant
+key records. Grant-key derivation and wrapping ****MUST**** use the
+prepared/installed module definition (with the owner's `$keyAgreement` public
+keys present).
+
+- For a delegate the wallet created, the wallet writes `grantKey` records
   encrypted to the delegate's derived key at
   `["modulePath", "https://identity.foundation/dwn/modules/encryption", "grantKey"]`.
 - For a delegate the application supplied, the wallet resolves the delegate's
-  DID (`keyAgreement[0]`, accepting X25519 or converting an Ed25519 key via the
-  birational map to X25519) and writes `wrappedGrantKey` records wrapped to that
-  root X25519 key.
+  agreement key (`keyAgreement[0]`, accepting X25519 or converting an Ed25519
+  key via the birational map to X25519) **only if at least one grant has a
+  non-empty delivery set**, and writes `wrappedGrantKey` records wrapped to
+  that root X25519 key.
 
-Each record ****MUST**** be accepted (`202` or `409`) by at least one of the
-owner's remote endpoints before the wallet responds.
+For example:
+
+- A whole-module `Records`/`Read` grant (`modulePath` omitted) delivers one
+  module key, from which the delegate derives all descendant path keys.
+- A write-only grant on an encrypted module with no roles (even with
+  `modulePath` omitted) yields an empty delivery set, writes no grant key
+  records, and does not resolve a supplied delegate's agreement key.
+- A `Records`/`Read` grant on `thread` and a `Records`/`Write` grant on
+  `thread` that both require the `thread/member` role key produce two separate
+  `thread/member` role-key records with different grant IDs (alongside the
+  `thread` subtree key for the read grant).
+
+Each written record ****MUST**** be accepted (`202` or `409`) by at least one
+of the owner's remote endpoints before the wallet responds.
 
 ### Revocation Grants
 
@@ -1546,16 +1578,22 @@ there. For a module it will read and write, an application normally asks for:
 - `Modules`/`Query` lets the delegate read the installed definition.
 - `Messages`/`Read` lets it synchronize the module.
 - `Records`/`Read` covers querying, counting, and subscribing as well as
-  reading. The DWN specification has no separate scopes for those.
+  reading. `Records`/`Query`, `Records`/`Subscribe`, and `Records`/`Count`
+  cannot be requested and ****MUST**** be rejected by the wallet.
 - `Modules`/`Configure` cannot be requested. The wallet installs modules
   itself.
 
 A scope may be narrower than a whole module, with a `modulePath` or a
 `contextId`, as the DWN specification allows.
 
-A module that is needed only because another requested module `uses` it is
-listed with an empty `permissionScopes`. The wallet installs it and issues no
-grant for it.
+When module A `uses` module B, listing module B with `permissionScopes: []`
+instructs the wallet to install module B without issuing grants for it.
+Delegated sync of module A, however, requires `Messages`/`Read` coverage
+across transitive `uses` dependencies (see
+[DWN Sync Protocol](https://dwn-sync-spec.pages.dev)). The application
+****SHOULD**** therefore request `Messages`/`Read` (and any needed read scopes)
+for module B, subject to wallet approval, or delegated sync for module A cannot
+be established.
 
 Which of the resulting grants are delegated is given under
 [Session Grants](#session-grants-required).
