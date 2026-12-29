@@ -1,7 +1,7 @@
 {
   "suite": "web5-connect-spec/jcs-canonicalization",
   "spec": "https://web5-connect-spec.pages.dev#proof-compact-jws-format",
-  "description": "RFC 8785 JSON Canonicalization Scheme (JCS) canonical strings and SHA-256 base64url request_hash digests, including UTF-16 code-unit key sorting vs UTF-8 byte order and number/lone-surrogate formatting.",
+  "description": "JCS-based canonical JSON profile (RFC 8785 key sorting by UTF-16 code unit and number formatting, with well-formed lowercase \\uXXXX escaping for unpaired UTF-16 surrogates instead of strict RFC 8785 §3.2.2.2 rejection) and SHA-256 base64url request_hash digests.",
   "vectors": [
     {
       "id": "connect-request-canonical",

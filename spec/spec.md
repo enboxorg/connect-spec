@@ -112,13 +112,16 @@ over the request, proving who approved it. See
 Relay Transport. It carries the request's location and its decryption key in
 the URI fragment.
 
-[[def:PIN]]
-~ A short numeric code that the [[ref:Wallet]] shows the user on the Relay
-Transport and the user types into the [[ref:Application]]. It is mixed into
-the key that encrypts the response, so a response cannot be opened, or forged,
-without it. A wallet ****SHOULD**** use **4 decimal digits**, zero-padded: that
-is what the reference browser client prompts for. The key derivation itself
-accepts any UTF-8 string.
+[[def:Handshake Key]]
+~ An ephemeral X25519 public key (`walletEpk`) that the [[ref:Wallet]]
+publishes to the [[ref:Relay]] before user approval so both sides can derive
+[[ref:Verification Symbols]] and bind the response envelope's `apv` header.
+
+[[def:Verification Symbols, Short Authentication String, SAS]]
+~ Three distinct symbols (emoji and one-word label) derived symmetrically by
+the [[ref:Application]] and [[ref:Wallet]] from their ephemeral X25519 keys
+and the request transcript on the Relay Transport. The user matches them on
+the wallet before approval.
 
 [[def:DENIED Token]]
 ~ The literal string `DENIED`, sent in place of a response when the user
@@ -143,36 +146,45 @@ grants.
 ### The Relay Transport
 
 The wallet may be on another device. The two sides share nothing but a relay
-and what passes between them through the user: a QR code one way, a
-[[ref:PIN]] the other.
+and what passes between them through the user: a QR code or link one way, and
+three [[ref:Verification Symbols]] the other.
 
 1. The application creates a throwaway signing DID, a throwaway X25519 key
-   pair for the response, a `nonce`, a `state`, and a random 32-byte key. It
-   signs the request, encrypts it with the key, and stores it on the relay
-   ([`POST /connect/par`](#1-store-a-request-post-connectpar)).
+   pair for the response (`responseKey`), a `nonce`, a `state`, and a random
+   32-byte key. It signs the request, encrypts it with the key, and stores it
+   on the relay ([`POST /connect/par`](#1-store-a-request-post-connectpar)).
 2. It shows the user a [[ref:Wallet URI]] containing the request's location
-   and the key, and starts polling the relay for a response.
+   and the key, and polls the relay for the wallet's [[ref:Handshake Key]]
+   (`GET /connect/handshake/:state`) and response (`GET /connect/token/:state.jwt`).
 3. The wallet opens the URI, fetches the request from the relay, decrypts it,
-   and checks its signature. Fetching removes the request from the relay.
-4. The wallet shows the request to the user. If the user approves, it carries
-   the request out (see [Provider Processing](#provider-processing)).
-5. The wallet shows the user a [[ref:PIN]], encrypts the response to the
-   application's key and the PIN together, and stores it on the relay. If the
-   user refuses, it stores `DENIED` instead.
-6. The application collects the response, asks the user for the PIN, and
-   decrypts and verifies the response. It tells the relay that it has, so the
-   wallet can show the user that the connection was made.
+   and checks its signature. Fetching atomically removes the request from the
+   relay.
+4. Before approval, the wallet creates an ephemeral X25519 [[ref:Handshake Key]]
+   (`walletEpk`), derives three [[ref:Verification Symbols]] from `walletEpk`,
+   `responseKey`, and the request transcript, and publishes `walletEpk` to
+   `POST /connect/handshake`.
+5. The application retrieves `walletEpk`, pins it, derives the same three
+   symbols, and displays them to the user. The wallet asks the user to pick
+   those three symbols from a shuffled 9-symbol set before carrying out the
+   request (see [Provider Processing](#provider-processing)).
+6. If verification and approval succeed, the wallet encrypts the response to
+   `responseKey` with `apv` bound to `walletEpk.x`, and stores it on the relay
+   (`POST /connect/callback`). If the user refuses, it stores `DENIED` instead.
+7. The application collects the response, checks `apv` against the pinned
+   `walletEpk.x`, decrypts and verifies the response, and reports completion
+   (`POST /connect/complete`).
 
-The PIN ties the response to the wallet the user is looking at. Anyone who
-saw the QR code can read the request, and so learn where a response should
-go; without the PIN, they cannot make one the application will accept.
+The pre-approval SAS check ties the request and response to the wallet in
+front of the user before any DWN grants are minted. Anyone who intercepts the
+QR code can read the request, but cannot spoof a response without matching the
+symbols bound to the wallet's handshake key.
 
 ### The Popup Transport
 
 When the wallet is a web application in the same browser, no relay is needed.
-The application opens the wallet in a popup, and the two exchange four
-messages with `postMessage`. The browser tells each side the other's origin,
-which stands in for the PIN.
+The application opens the wallet in a popup, and the two exchange messages
+with `postMessage`. The browser tells each side the other's origin, which
+authenticates the channel without verification symbols.
 
 1. The application opens the wallet's page in a popup.
 2. The wallet creates a throwaway X25519 key pair and posts its public key to
@@ -709,8 +721,9 @@ How the content encryption key is agreed depends on the envelope:
 | Envelope | Algorithm | Content Encryption Key |
 |---|---|---|
 | Request on the Relay Transport | `dir` | The random 32-byte key in the [[ref:Wallet URI]] |
-| Request on the popup transport | `ECDH-ES` | Derived from the wallet's X25519 key, and bound to the wallet's origin |
-| Any response | `ECDH-ES` | Derived from the request's `responseKey`, bound to the request's `state`, and on the Relay Transport to the [[ref:PIN]] |
+| Request on the popup transport | `ECDH-ES` | Derived from the wallet's X25519 key, with `apv` bound to the wallet's origin |
+| Response on the Relay Transport (`direct_post`) | `ECDH-ES` | Derived from the request's `responseKey`, with `apu` bound to `state` and `apv` bound to `walletEpk.x` |
+| Response on the popup transport (`post_message`) | `ECDH-ES` | Derived from the request's `responseKey`, with `apu` bound to `state` and no `apv` |
 
 A recipient ****MUST**** check, before anything else, that `alg` and `enc` are
 exactly the ones this table gives for the envelope it expects, and that `typ`
@@ -721,9 +734,12 @@ and `cty` are as stated. It ****MUST**** reject any other envelope.
 The sender creates a fresh X25519 key pair ([[spec:RFC7748]]) for the one
 envelope, and puts the public key in the header as `epk`
 (`{ "kty": "OKP", "crv": "X25519", "x": "<base64url>" }`, with no private or
-extra parameters). Both sides compute the X25519 shared secret `Z`, the sender
-from its private key and the recipient's public key, the recipient from its
-private key and `epk`.
+extra parameters). Every X25519 public JWK in this protocol (`responseKey`,
+`walletEpk`, and `epk`) ****MUST**** carry a canonical 32-byte unpadded
+base64url `x` value (43 characters with zeroed trailing padding bits, matching
+`^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$`). Both sides compute the X25519 shared
+secret `Z`, the sender from its private key and the recipient's public key,
+the recipient from its private key and `epk`.
 
 An implementation ****MUST**** reject a `Z` that is all zeros, which is what a
 malicious public key of low order produces. It ****MUST**** also refuse to
@@ -750,9 +766,15 @@ same names. An absent parameter is the empty string, and contributes only
   origin (for example `https://wallet.example`), and no `apu`. The wallet
   ****MUST**** check that `apv` is its own origin. A request encrypted for one
   wallet is thereby useless to another.
-- **A response** has `apu`, the base64url encoding of the request's `state`,
-  and no `apv`. The application ****MUST**** check that `apu` is the `state`
-  it sent.
+- **A Relay Transport (`direct_post`) response** has `apu` equal to the
+  unpadded base64url encoding of the request's `state`, and `apv` equal to the
+  verified [[ref:Handshake Key]]'s `walletEpk.x` directly (its 32 decoded bytes
+  enter the Concat KDF as `apv`). The application ****MUST**** check that `apu`
+  matches `state` and `apv` matches the pinned `walletEpk.x`.
+- **A popup (`post_message`) response** has `apu` equal to the unpadded
+  base64url encoding of the request's `state`, and **no `apv`**. The
+  application ****MUST**** check that `apu` matches `state` and ****MUST****
+  reject the response if `apv` is present.
 
 ```json
 {
@@ -761,6 +783,7 @@ same names. An absent parameter is the empty string, and contributes only
   "typ": "enbox-connect-res",
   "cty": "JWT",
   "apu": "QnVJaF9jajJndWthSlZVNEpta0o1UQ",
+  "apv": "jZOuuZo39lnOAui2YmbmLXO9zLOjODQCBxKcJmbENBY",
   "epk": {
     "kty": "OKP",
     "crv": "X25519",
@@ -769,25 +792,89 @@ same names. An absent parameter is the empty string, and contributes only
 }
 ```
 
-#### Adding the PIN
+#### Pre-Approval SAS Verification
 
-On the Relay Transport, the key of a response is passed once more through
-HKDF-SHA-256 ([[spec:RFC5869]]), with the [[ref:PIN]] as salt:
+On the Relay Transport (`reply.mode` of `"direct_post"`), the wallet and
+application verify pairing **before** the wallet mints any delegate or grants,
+using a Short Authentication String (SAS) of 3 distinct symbols from a
+64-symbol palette.
 
-```
-key = HKDF-SHA-256(
-  ikm    = key,
-  salt   = UTF8(pin),
-  info   = UTF8("enbox/connect/v2/pin"),
-  length = 32 bytes
-)
-```
+**Deriving the three symbols.** Given the local X25519 private key
+(`responsePrivateKey` on the application, or the ephemeral handshake private
+key on the wallet), the exact sealed request string `requestJwe`, `state`,
+`nonce`, `responseKey`, and `walletEpk`:
 
-The PIN appears nowhere in the envelope. A recipient with the wrong PIN
-derives a different key, and decryption fails. On the popup transport no PIN is
-supplied and this step is skipped completely (note that passing an empty string
-`""` as the PIN still runs HKDF with a 0-byte salt and produces a different key
-from omitting the PIN).
+1. Validate that the local private key is an X25519 private JWK, that
+   `responseKey` and `walletEpk` are canonical X25519 public JWKs, and that
+   the local private key's `x` matches either `responseKey.x` or `walletEpk.x`;
+   select the other public key as `peerPublicKey`.
+2. Compute `Z = X25519(privateKey, peerPublicKey)` ([[spec:RFC7748]]).
+   Implementations ****MUST**** reject an all-zero `Z` and ****MUST**** refuse
+   to combine the two halves of the same key pair.
+3. Compute `salt = SHA-256(UTF8(requestJwe))`.
+4. Let `fields` be the 5 UTF-8 byte sequences:
+   `["enbox/connect/v2/sas", state, nonce, responseKey.x, walletEpk.x]`.
+5. Initialize an empty list `chosen`. For `counter = 0, 1, ..., 15` while
+   `len(chosen) < 3`:
+   - Encode `info` with big-endian 32-bit length prefixes so variable-length
+     fields cannot collide across boundaries:
+     ```
+     info = uint32be(len(f0)) || f0 ||
+            uint32be(len(f1)) || f1 ||
+            uint32be(len(f2)) || f2 ||
+            uint32be(len(f3)) || f3 ||
+            uint32be(len(f4)) || f4 ||
+            uint32be(counter)
+     ```
+   - Derive 32 bytes using HKDF-SHA-256 ([[spec:RFC5869]]):
+     `derived = HKDF-SHA-256(ikm = Z, salt = salt, info = info, length = 32 bytes)`.
+   - Iterate each octet `b` in `derived`: let `index = b & 0x3F` (`0..63`).
+     If `index` is not already in `chosen`, append `index`. Stop once
+     `len(chosen) == 3`.
+6. If fewer than 3 distinct indices are obtained after 16 rounds, abort. Map
+   the 3 indices through the normative 64-symbol palette below.
+
+**64-Symbol Palette.**
+
+| ID | Symbol | ID | Symbol | ID | Symbol | ID | Symbol |
+|---:|---|---:|---|---:|---|---:|---|
+| 0 | 🐶 Dog | 16 | 🍎 Apple | 32 | 🔥 Fire | 48 | 🔑 Key |
+| 1 | 🐱 Cat | 17 | 🍌 Banana | 33 | 🌈 Rainbow | 49 | 🔒 Lock |
+| 2 | 🦁 Lion | 18 | 🍉 Melon | 34 | ⛄ Snowman | 50 | 💎 Gem |
+| 3 | 🐴 Horse | 19 | 🍓 Berry | 35 | 🌊 Wave | 51 | 👑 Crown |
+| 4 | 🦄 Unicorn | 20 | 🥑 Avocado | 36 | 🚀 Rocket | 52 | 🎩 Hat |
+| 5 | 🦊 Fox | 21 | 🍕 Pizza | 37 | ⛵ Boat | 53 | 👓 Glasses |
+| 6 | 🐻 Bear | 22 | 🌮 Taco | 38 | 🚲 Bike | 54 | ☔ Umbrella |
+| 7 | 🐼 Panda | 23 | 🍩 Donut | 39 | 🚁 Helicopter | 55 | ⏰ Clock |
+| 8 | 🐸 Frog | 24 | ☕ Coffee | 40 | 🚂 Train | 56 | 💡 Bulb |
+| 9 | 🐙 Octopus | 25 | 🍄 Mushroom | 41 | ⚓ Anchor | 57 | 📚 Books |
+| 10 | 🦋 Butterfly | 26 | 🌵 Cactus | 42 | 🧭 Compass | 58 | 🎨 Palette |
+| 11 | 🐢 Turtle | 27 | 🌻 Flower | 43 | 🎈 Balloon | 59 | 🧩 Puzzle |
+| 12 | 🐳 Whale | 28 | 🌲 Tree | 44 | 🎁 Gift | 60 | 🔨 Hammer |
+| 13 | 🦉 Owl | 29 | 🌙 Moon | 45 | 🎸 Guitar | 61 | 🧲 Magnet |
+| 14 | 🐧 Penguin | 30 | ⭐ Star | 46 | 🎺 Trumpet | 62 | 🏆 Trophy |
+| 15 | 🐝 Bee | 31 | ⚡ Bolt | 47 | 🔔 Bell | 63 | 🎯 Target |
+
+**Verification requirements.**
+
+- The wallet ****MUST**** generate a fresh ephemeral X25519 key pair for the
+  handshake, publish `walletEpk` to `POST /connect/handshake`, and discard the
+  ephemeral private key once the 3 symbols are derived.
+- The wallet ****MUST**** present a uniformly shuffled set of 9 distinct
+  symbols from the palette (the 3 derived target symbols plus 6 uniformly
+  sampled non-target decoys) and verify that the user's unordered selection of
+  3 symbols matches the exact 3 derived indices.
+- Selection verification ****MUST**** be single-use per handshake (any failed
+  selection permanently invalidates that handshake) and ****MUST**** succeed
+  before the wallet creates a delegate, modifies modules, or issues grants.
+- The application ****MUST**** pin the first valid `walletEpk.x` received from
+  `GET /connect/handshake/:state`, ****MUST**** reject any conflicting
+  subsequent `walletEpk.x`, and ****MUST**** display the 3 derived symbols
+  (both emoji and label).
+- On a `direct_post` relay channel, the wallet ****MUST**** set `apv` to
+  `walletEpk.x` on the sealed response, and the application ****MUST****
+  reject any non-`DENIED` response that arrives without a verified `walletEpk`
+  or whose `apv` does not match the pinned `walletEpk.x`.
 
 #### Checking a Response
 
@@ -848,16 +935,18 @@ A proof is a Compact JWS.
   `exp - iat > 300`, `iat > now + 30`, or `now >= exp`. A proof is at most
   `16,384` characters.
 - **`request_hash`** is the unpadded base64url SHA-256 digest of the UTF-8
-  bytes of the *canonical form* of the request exactly as the client created it
-  (following [[spec:RFC8785]] JSON Canonicalization Scheme): compact JSON with
-  no whitespace, object keys sorted by UTF-16 code unit (which differs from
-  UTF-8 byte order when keys mix `U+E000..U+FFFF` with supplementary characters
-  `U+10000+`), finite numbers formatted per RFC 8785 (integer-valued floats
-  omit `.0` and `-0` serializes as `0`), strings escaped per RFC 8785 (with
-  lone surrogates escaped as lowercase `\uXXXX`), and absent properties
-  omitted. Only plain objects, arrays, strings, finite numbers, booleans, and
-  `null` can be canonicalized. The canonical request is at most `262,144` bytes
-  and at most 32 levels deep.
+  bytes of the request's *canonical JSON form* (the Connect canonical JSON
+  profile):
+  - Compact JSON with no whitespace, absent properties omitted, object keys
+    sorted by UTF-16 code unit (so supplementary characters `U+10000+` sort
+    before `U+E000..U+FFFF`), finite numbers formatted per [[spec:RFC8785]]
+    (integer-valued floats omit `.0`; `-0` serializes as `0`), and strings
+    escaped per RFC 8785. Only plain objects, arrays, strings, finite numbers,
+    booleans, and `null` are allowed, up to `262,144` bytes and 32 levels deep.
+  - **Deviation from strict RFC 8785 §3.2.2.2:** unpaired UTF-16 surrogates
+    (`U+D800`–`U+DFFF`) are escaped as lowercase `\uXXXX` rather than rejected.
+    Clients ****SHOULD NOT**** emit unpaired surrogates so standard RFC 8785
+    libraries interoperate on ordinary Unicode requests.
 
 ### Wallet and Verifier Requirements
 
@@ -1194,12 +1283,16 @@ handle on it.
   still showing a QR code ****SHOULD**** store a fresh request before the old
   one expires, and show the new Wallet URI. The reference client does so two
   minutes before expiry.
-- **Polling.** The reference client polls for the response every 3 seconds,
-  for up to 300 seconds.
-- **The PIN.** An application that lets the user try the PIN again
-  ****MUST**** limit the attempts; the reference browser client allows 6. It
-  ****SHOULD**** give up at once on any failure that is not a wrong PIN, such
-  as a malformed envelope or an unexpected algorithm.
+- **Polling and pre-approval handshake.** The application polls
+  `GET /connect/handshake/:state` and `GET /connect/token/:state.jwt` at a
+  bounded interval until a response arrives or its session timeout elapses. A
+  `404` on the handshake route means the relay lacks SAS support and the
+  application ****MUST**** fail the handshake. Once `walletEpk` arrives, apply
+  [Pre-Approval SAS Verification](#pre-approval-sas-verification) to show the 3
+  [[ref:Verification Symbols]] and verify `apv`. If a non-`DENIED` response
+  arrives before a handshake poll succeeds, the application ****MAY**** make
+  one final `GET /connect/handshake/:state` lookup and ****MUST**** fail closed
+  if no valid `walletEpk` is available.
 
 ### Browser Popup `postMessage` Transport
 
@@ -1256,10 +1349,10 @@ then treats the request as denied. It waits at most 300 seconds overall.
    The wallet can then close its window. The reference wallet waits 5 seconds
    for this message.
 
-**Knowing who is on the other side.** This transport has no PIN. What takes
-its place is that the browser tells each window the origin of every message
-it receives, and delivers a posted message only to the origin the sender
-names.
+**Knowing who is on the other side.** This transport uses no verification
+symbols. What takes their place is that the browser tells each window the
+origin of every message it receives, and delivers a posted message only to the
+origin the sender names.
 
 - Each side ****MUST**** post only to the specific origin of the other, never
   to `*`.
@@ -1312,21 +1405,24 @@ Which of the resulting grants are delegated is given under
 
 ## Security and Privacy Considerations
 
-- **The relay is not trusted.** It holds only ciphertext, for at most 600
-  seconds, and hands each item out once. Its two status routes answer with a
-  single boolean. A relay can withhold or delay messages, but cannot read or
-  alter them.
+- **The relay is not trusted.** It holds only ciphertext, an ephemeral X25519
+  public handshake key (deleted on completion), and two boolean status notes,
+  for at most 600 seconds, and hands each request and response out once. A
+  relay can withhold or delay messages, but cannot read or alter them.
 - **The request key stays off the network.** It travels only in the fragment
   of the Wallet URI, which browsers do not send to servers.
 - **The response is bound to its request.** It is encrypted to a key that
   exists only for this request, with the request's `state` mixed into the key
   derivation, and it must echo the request's `nonce`.
-- **The PIN binds the response to the wallet in front of the user.** Someone
-  who saw the QR code can read the request, but cannot produce a response the
-  application will accept without also knowing the PIN.
-- **Origins take the PIN's place in a browser.** Each side posts only to the
-  other's exact origin and ignores messages from anywhere else, and a request
-  is bound to the wallet's origin by `apv`.
+- **Pre-approval SAS binds pairing before grants exist.** Both sides derive 3
+  symbols from `X25519(responseKey, walletEpk)` and the request transcript
+  (`SHA-256(requestJwe)`, `state`, `nonce`, and both public keys). The wallet
+  enforces a single-use 3-of-9 match before minting any grants and binds
+  `walletEpk.x` into the response JWE's `apv` so an untrusted relay cannot
+  split-view a different handshake key.
+- **Origins take the place of verification symbols in a browser.** Each side
+  posts only to the other's exact origin and ignores messages from anywhere
+  else, and a request is bound to the wallet's origin by `apv`.
 - **Algorithms are fixed.** A recipient accepts exactly one `alg` and one
   `enc` for the envelope it expects, checks `typ` and `cty`, and rejects weak
   X25519 inputs. Signatures are always by `did:jwk`, so verifying one needs no
@@ -1356,10 +1452,10 @@ Which of the resulting grants are delegated is given under
 
 ## Conformance Test Vectors
 
-Deterministic JSON test vectors for RFC 8785 JCS `request_hash` digests,
-5-part Compact JWE (`XC20P`) envelopes across all four Connect channels
-(including PIN HKDF strengthening), and offline-verifiable Owner Authentication
-Proofs live in
+Deterministic JSON test vectors for Connect canonical JSON profile
+`request_hash` digests, 5-part Compact JWE (`XC20P`) envelopes across Connect
+channels, pre-approval ECDH SAS symbol derivation, and offline-verifiable
+Owner Authentication Proofs live in
 [`test-vectors/`](https://github.com/enboxorg/web5-connect-spec/tree/main/test-vectors).
 
 ## References
