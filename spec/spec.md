@@ -187,28 +187,49 @@ See [Browser Popup `postMessage` Transport](#browser-popup-postmessage-transport
 
 ## The Relay
 
-A [[ref:Relay]] is a small HTTP service with seven routes under one base URL,
+A [[ref:Relay]] is a small HTTP service with nine routes under one base URL,
 here written `/connect`. A DWN server may host one (see the
 [DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
 
-It keeps four kinds of entries, each for **600 seconds**: an encrypted
-request, under a request ID it assigns; a note that a request has been
-fetched; an encrypted response, under the request's `state`; and a note that
-a response has been received. It sees nothing but ciphertext, the literal
-`DENIED`, and those two notes.
+It keeps five kinds of entries, each for **600 seconds**: an encrypted
+request (by assigned request ID), a request-claimed boolean, a wallet's
+ephemeral X25519 handshake public key (by `state`), an encrypted response or
+literal `DENIED` (by `state`), and a response-completed boolean (by `state`).
+The relay sees nothing else.
 
-A relay ****MUST**** store an entry durably before it answers `201`, and
-****MUST**** hand out each request and each response at most once.
+A relay:
 
-A relay ****SHOULD**** also:
+- ****MUST**** store an entry durably before it answers `201`;
+- ****MUST**** hand out each request and each response at most once, reading
+  and removing the entry atomically so concurrent readers cannot both receive
+  it;
+- ****MUST**** validate `state` against `^[A-Za-z0-9_-]{1,256}$` on
+  `POST /connect/callback`, `POST /connect/handshake`,
+  `GET /connect/handshake/:state`, `POST /connect/complete`, and
+  `GET /connect/complete/:state`, rejecting invalid values with `400`
+  (`GET /connect/token/:state.jwt` does not validate `:state` syntax and
+  returns `204` when absent);
+- ****MUST**** reject malformed bodies and missing or empty required
+  parameters with `400`;
+- ****MUST**** enforce request body size limits — **256 KiB** on
+  `POST /connect/par` and `POST /connect/callback`, and **4 KiB** on
+  `POST /connect/handshake` and `POST /connect/complete` — rejecting oversized
+  bodies with `413`;
+- ****MUST**** send `Cache-Control: no-store` on every response (including
+  errors and `204`); and
+- ****MUST**** allow cross-origin requests from any origin
+  (`Access-Control-Allow-Origin: *`,
+  `Access-Control-Allow-Methods: GET, POST, OPTIONS`,
+  `Access-Control-Allow-Headers` permitting `Content-Type` — such as
+  `Content-Type` or `*` — and answering `OPTIONS` with `204`).
 
-- make reading and removing a request or response one atomic step, so that two readers at the same moment cannot both receive it;
-- accept a repeated `POST /connect/callback` or `POST /connect/complete` for the same `state`;
-- reject an empty `request`, `id_token`, or `state`, and a malformed body, with `400`;
-- send `Cache-Control: no-store` on every response; and
-- limit the size of the bodies it accepts.
-
-A relay ****MUST**** allow cross-origin requests from any origin (`Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, OPTIONS`, `Access-Control-Allow-Headers` permitting `Content-Type` — such as `Content-Type` or `*` — and answering `OPTIONS` with `204`), and its routes are subject to the hosting server's rate limits.
+Relay routes are subject to the hosting server's rate limits. JSON status and
+error responses carry `{ "ok": <boolean>, "status": { "code": <HTTP status>,
+"message": <string> } }` (`ok` is `true` for `2xx` and `false` otherwise; for
+example, `{ "ok": false, "status": { "code": 400, "message": "Bad Request" } }`).
+`status.message` is a human-readable diagnostic string that varies by failure
+cause; clients ****MUST**** branch on the HTTP status code rather than
+`status.message`.
 
 ### 1. Store a Request (`POST /connect/par`)
 
@@ -221,26 +242,29 @@ Content-Type: application/json
 { "request": "<the encrypted request>" }
 ```
 
-| Response | Body |
+| Response | Meaning |
 |---|---|
-| `201` | `{ "request_uri": "https://relay.example/connect/authorize/<requestId>.jwt", "expires_in": 600 }` |
-| `400` | `{ "ok": false, "status": { "code": 400, "message": "Bad Request: Missing 'request' parameter" } }` |
+| `201` | Stored; JSON body `{ "request_uri": "https://relay.example/connect/authorize/<requestId>.jwt", "expires_in": 600 }` |
+| `400` | Status envelope; malformed JSON, missing or empty `request`, or object `request` containing `request_uri` |
+| `413` | Status envelope; body exceeds 256 KiB |
 
-`request` is the encrypted request, a string. `request_uri` is where a wallet
-fetches it (the reference client extracts `requestId` by matching
-`/connect/authorize/<requestId>.jwt`, so relays ****SHOULD**** preserve that
-path structure).
+`request` is the non-empty encrypted request string (a JSON object carrying
+`request_uri` ****MUST**** be rejected with `400`). `request_uri` is where a
+wallet fetches it; relays ****SHOULD**** preserve the
+`/connect/authorize/<requestId>.jwt` path structure so applications can derive
+`requestId` for status queries.
 
 ### 2. Fetch a Request (`GET /connect/authorize/:requestId.jwt`)
 
 Used by the wallet.
 
-| Response | Body |
+| Response | Meaning |
 |---|---|
 | `200` | The encrypted request, with `Content-Type: application/jwt` |
-| `404` | `{ "ok": false, "status": { "code": 404, "message": "Not Found" } }` |
+| `404` | Status envelope; unknown, expired, or already fetched |
 
-A request can be fetched once. Fetching removes it, and marks it as claimed.
+A request can be fetched once. Fetching atomically removes it and marks it as
+claimed.
 
 ### 3. Ask Whether a Request Was Fetched (`GET /connect/status/:requestId`)
 
@@ -251,34 +275,85 @@ segment of `request_uri`, without the `.jwt` suffix.
 Always answers `200`, with `{ "claimed": true }` or `{ "claimed": false }`.
 An unknown or expired request is `false`.
 
-### 4. Store a Response (`POST /connect/callback`)
+### 4. Publish a Handshake Key (`POST /connect/handshake`)
+
+Used by the wallet before user approval on the Relay Transport. Its URL is the
+request's `callbackUrl` with the last path segment replaced by `handshake`.
+
+```http
+POST /connect/handshake HTTP/1.1
+Content-Type: application/json
+
+{
+  "state": "BuIh_cj2gukaJVU4JmkJ5Q",
+  "walletEpk": {
+    "kty": "OKP",
+    "crv": "X25519",
+    "x": "jZOuuZo39lnOAui2YmbmLXO9zLOjODQCBxKcJmbENBY"
+  }
+}
+```
+
+`walletEpk` ****MUST**** be a canonical X25519 public JWK without private
+parameters (`kty: "OKP"`, `crv: "X25519"`, and a canonical 32-byte unpadded
+base64url `x`). The relay stores only
+`{ "kty": "OKP", "crv": "X25519", "x": "<x>" }`.
+
+The entry is write-once per `state`:
+
+| Response | Meaning |
+|---|---|
+| `201` | Status envelope (`ok: true`); stored the handshake key for `state` |
+| `200` | Status envelope (`ok: true`); identical `walletEpk.x` is already stored for `state` |
+| `400` | Status envelope; malformed body, invalid `state`, or invalid `walletEpk` |
+| `409` | Status envelope; a different `walletEpk.x` is already stored, or completion is already recorded for `state` |
+| `413` | Status envelope; body exceeds 4 KiB |
+
+### 5. Fetch a Handshake Key (`GET /connect/handshake/:state`)
+
+Used by the application, which polls it to obtain the wallet's ephemeral
+handshake key. `:state` is percent-decoded. Reading is non-consuming.
+
+| Response | Meaning |
+|---|---|
+| `200` | `{ "ready": false }` when not yet published, expired, or cleared; or `{ "ready": true, "walletEpk": { "kty": "OKP", "crv": "X25519", "x": "<x>" } }` |
+| `400` | Status envelope; invalid or malformed `:state` |
+
+### 6. Store a Response (`POST /connect/callback`)
 
 Used by the wallet. This is the `callbackUrl` of the request's `reply`.
 
 The body is either form-encoded (`Content-Type: application/x-www-form-urlencoded`,
 `id_token=<response>&state=<state>`) or JSON (`Content-Type: application/json`,
 `{ "id_token": "<response>", "state": "<state>" }`). `id_token` is the
-encrypted response, or `DENIED`.
+non-empty encrypted response or `DENIED`.
 
-| Response | Body |
+The entry is write-once while unconsumed: re-posting an identical `id_token`
+for a live `state` is idempotent (`201`), while posting a different `id_token`
+for an unconsumed `state` ****MUST**** be rejected with `409`.
+
+| Response | Meaning |
 |---|---|
-| `201` | `{ "ok": true, "status": { "code": 201, "message": "Created" } }` |
-| `400` | `{ "ok": false, "status": { "code": 400, "message": "Bad Request" } }` |
+| `201` | Status envelope (`ok: true`); stored, or identical `id_token` already stored for `state` |
+| `400` | Status envelope; malformed body, invalid `state`, or missing/empty `id_token` |
+| `409` | Status envelope; a different `id_token` is already stored and unconsumed for `state` |
+| `413` | Status envelope; body exceeds 256 KiB |
 
-### 5. Fetch a Response (`GET /connect/token/:state.jwt`)
+### 7. Fetch a Response (`GET /connect/token/:state.jwt`)
 
 Used by the application, which polls it.
 
 | Response | Meaning |
 |---|---|
-| `200` | The body is the encrypted response, or `DENIED`, with `Content-Type: application/jwt`. A response can be fetched once; fetching removes it |
-| `204` | There is no response yet, or it has expired, or it was already fetched |
+| `200` | The body is the encrypted response, or `DENIED`, with `Content-Type: application/jwt`. Fetching atomically removes the entry |
+| `204` | There is no response yet, it has expired, it was already fetched, or `:state` is unknown |
 
-A relay answers `204`, never `404`, when it has nothing. An application keeps
-polling on `204`, and ****SHOULD**** keep polling on any other unsuccessful
-status too, until its own timeout.
+A relay answers `204`, never `404`, when no entry is present for `:state` (it
+does not reject invalid `:state` syntax with `400` on this route). An
+application keeps polling on `204`, and ****SHOULD**** keep polling on any
+other unsuccessful status too, until its own timeout.
 
-### 6. Report That a Response Was Received (`POST /connect/complete`)
+### 8. Report That a Response Was Received (`POST /connect/complete`)
 
 Used by the application, once, as soon as it has opened and verified the
 response. It is best-effort: nothing depends on it but what the wallet shows.
@@ -290,20 +365,26 @@ Content-Type: application/json
 { "state": "BuIh_cj2gukaJVU4JmkJ5Q" }
 ```
 
-| Response | Body |
-|---|---|
-| `201` | `{ "ok": true, "status": { "code": 201, "message": "Created" } }` |
-| `400` | `{ "ok": false, "status": { "code": 400, "message": "Bad Request: Missing 'state' parameter" } }` |
+Recording completion is idempotent (`201`) and also deletes any stored
+handshake key for `state`.
 
-### 7. Ask Whether a Response Was Received (`GET /connect/complete/:state`)
+| Response | Meaning |
+|---|---|
+| `201` | Status envelope (`ok: true`); recorded completion |
+| `400` | Status envelope; malformed body or invalid/missing `state` |
+| `413` | Status envelope; body exceeds 4 KiB |
+
+### 9. Ask Whether a Response Was Received (`GET /connect/complete/:state`)
 
 Used by the wallet, so that it can show the user that the application is
 connected. Its URL is the request's `callbackUrl` with the last segment
-replaced by `complete/<state>`, the `state` percent-encoded.
+replaced by `complete/<state>`, the `state` percent-encoded. `:state` is
+percent-decoded.
 
-Always answers `200`, with `{ "completed": true }` or
-`{ "completed": false }`. The reference wallet polls once a second for up to
-60 seconds.
+| Response | Meaning |
+|---|---|
+| `200` | `{ "completed": true }` or `{ "completed": false }` |
+| `400` | Status envelope; invalid or malformed `:state` |
 
 ### Finding a Wallet's Relay
 
@@ -320,8 +401,11 @@ GET https://<wallet origin>/.well-known/enbox-connect
 ```
 
 as JSON, readable from any origin. An application ****SHOULD**** fetch it
-with a short timeout (the reference clients use 5 to 6 seconds) and
-****MUST**** accept only an `http:` or `https:` URL.
+with a bounded timeout, ****MUST**** reject ASCII control characters
+(`0x00`–`0x1F`, `0x7F`) in both the wallet origin and `connectServerUrl`
+before URL parsing, and ****MUST**** accept only an `http:` or `https:` URL.
+Non-2xx responses and malformed JSON documents are treated as discovery
+failure.
 
 **The user's wallets.** A DID can publish which web wallets it uses, with the
 module `https://identity.foundation/modules/connect`. It holds at most one
@@ -430,9 +514,12 @@ application announces a local DWN server; see the DWN Transport Protocol.
 - `requestType` — ****OPTIONAL****. `"connect"` (the default), `"refresh"`, or `"authenticate"`.
 - `expectedProviderDid` — ****OPTIONAL****. The owner DID the application expects. A wallet ****MUST**** refuse to answer as any other DID.
 - `supportedDidMethods` — ****REQUIRED****. The DID methods the application accepts for the owner DID, such as `["did:dht", "did:jwk"]`.
-- `nonce`, `state` — ****REQUIRED****. Random strings; the reference client uses 16 random bytes, base64url-encoded. The response echoes both. `state` also names the response on the relay, so on the Relay Transport it ****MUST**** be URL-path-safe (for example, unpadded base64url, since `GET /connect/token/:state.jwt` does not percent-encode or decode `:state`).
-- `responseKey` — ****REQUIRED****. A fresh X25519 public key, as a JWK with no private part. The response is encrypted to it.
-- `reply` — ****REQUIRED****. `{ "mode": "direct_post", "callbackUrl": "<url>" }` on the Relay Transport, or `{ "mode": "post_message" }` on the popup transport.
+- `nonce`, `state` — ****REQUIRED****. Non-empty random strings; clients ****SHOULD**** generate at least 128 bits of entropy (for example, 16 random bytes encoded as unpadded base64url). The response echoes both. When `reply.mode` uses a relay, `state` ****MUST**** match `^[A-Za-z0-9_-]{1,256}$`.
+- `responseKey` — ****REQUIRED****. A fresh X25519 public key, as a canonical public JWK (`kty: "OKP"`, `crv: "X25519"`, canonical 32-byte unpadded base64url `x`, with no private part). The response is encrypted to it.
+- `reply` — ****REQUIRED****. One of:
+  - `{ "mode": "direct_post", "callbackUrl": "<url>" }` on the Relay Transport; or
+  - `{ "mode": "post_message" }` on the Popup Transport.
+  - `callbackUrl` ****MUST**** be a valid `https:` URL (or `http:` on loopback `localhost`, `127.0.0.1`, or `[::1]`) of 1 to 2,048 characters with no whitespace, ASCII control characters, backslashes, user information, port `0`, or fragment.
 
 A request that contains `authentication` is validated more strictly, because
 the proof covers the whole request: `clientDid` ****MUST**** be a bare `did:jwk`
