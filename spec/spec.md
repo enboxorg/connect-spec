@@ -48,10 +48,9 @@ ciphertext transits the relay; or directly between two browser windows, with
 Enbox Connect Protocol is a _DRAFT_ specification under development by
 [Enbox](https://enbox.org). Earlier drafts were titled "Web5 Connect
 Protocol". It is a companion to the
-[DWN specification](https://dwn-spec.pages.dev) and the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev),
-and describes the protocol as implemented by the reference implementation,
-[enboxorg/enbox](https://github.com/enboxorg/enbox).
+[DWN specification](https://dwn-spec.pages.dev), the
+[DWN Transport Protocol](https://dwn-transport-spec.pages.dev), and the
+[DWN Sync Protocol](https://dwn-sync-spec.pages.dev).
 
 The specification will be updated to incorporate feedback. We encourage reviewers
 to submit [GitHub Issues](https://github.com/enboxorg/web5-connect-spec/issues)
@@ -61,10 +60,6 @@ The key words "****MUST****", "****MUST NOT****", "****REQUIRED****",
 "****SHALL****", "****SHALL NOT****", "****SHOULD****", "****SHOULD NOT****",
 "****RECOMMENDED****", "****MAY****", and "****OPTIONAL****" in this document
 are to be interpreted as described in [[spec:RFC2119]].
-
-Where this document gives a number as what "the reference" client, wallet, or
-relay does, the number is a default of the reference implementation and not a
-requirement.
 
 ## Terminology
 
@@ -132,6 +127,8 @@ refuses the request.
 
 ## Overview
 
+_This section is non-normative._
+
 ### Request Types
 
 A request's `requestType` says what is being asked.
@@ -139,8 +136,8 @@ A request's `requestType` says what is being asked.
 | Request Type | Wallet Behavior | Response |
 |---|---|---|
 | `connect`, or absent | Installs modules and issues grants to a delegate | A [`ConnectResponse`](#connectresponse) |
-| `refresh` | Issues new grants to the delegate named in the request. It ****MUST NOT**** create a delegate | A `ConnectResponse` without `delegatePortableDid` |
-| `authenticate` | Only proves the user's identity. It issues no grants and creates no delegate | A [`ConnectAuthenticationResponse`](#connectauthenticationresponse) |
+| `refresh` | Issues new grants to the delegate named in the request, without creating a new delegate | A `ConnectResponse` without `delegatePortableDid` |
+| `authenticate` | Only proves the user's identity, issuing no grants and creating no delegate | A [`ConnectAuthenticationResponse`](#connectauthenticationresponse) |
 
 A `connect` or `refresh` request may also ask for an
 [[ref:Owner Authentication Proof]], and then receives one together with its
@@ -937,7 +934,7 @@ key on the wallet), the exact sealed request string `requestJwe`, `state`,
   reject any non-`DENIED` response that arrives without a verified `walletEpk`
   or whose `apv` does not match the pinned `walletEpk.x`.
 
-#### Checking a Response
+#### Envelope Checks
 
 Having decrypted a response and verified its signature, an application
 ****MUST**** check, using the current Unix time in whole seconds (`now`), that:
@@ -1091,9 +1088,10 @@ A wallet first checks the request, and refuses it if any check fails:
   converted from the Ed25519 seed (`SHA-512(seed)[0..31]` clamped per
   [[spec:RFC8032]]), which is the delegate's root key for DWN encryption.
 - If the request has a `delegateDid`, that DID is the delegate, and the wallet
-  returns no key material. `delegateDid` ****MUST**** be a bare DID; if it is a
-  `did:jwk` and the session requires grant keys, its JWK ****MUST**** omit
-  `"use": "sig"` so that `did:jwk` resolution exposes `#0` under `keyAgreement`.
+  ****MUST NOT**** create a new delegate or return key material. `delegateDid`
+  ****MUST**** be a bare DID; if it is a `did:jwk` and the session requires
+  grant keys, its JWK ****MUST**** omit `"use": "sig"` so that `did:jwk`
+  resolution exposes `#0` under `keyAgreement`.
 
 ### The Session
 
@@ -1252,19 +1250,12 @@ The response's `delegateGrants` lists the session grants and then the
 companion grants. `sessionRevocations` holds one
 `{ "grantId", "revocationGrantId" }` pair per session grant.
 
-### Reference Timing
-
-The reference wallet waits at most 10 seconds for a DID to resolve and for
-each request to an endpoint, caps fan-out concurrency at 8, and gives the
-entire session-grant delivery batch across all endpoints 20 seconds in total.
-These are not requirements.
-
 ## Client Processing
 
-### Checking the Response
+### Response Type and Grant Checks
 
-For every response, after completing the envelope checks in
-[Checking a Response](#checking-a-response), a client ****MUST**** verify that:
+For every response, after completing [Envelope Checks](#envelope-checks), a
+client ****MUST**** verify that:
 
 - the response matches the request type (`ConnectAuthenticationResponse` with
   `responseType: "authentication"` for `authenticate`; `ConnectResponse`
@@ -1305,20 +1296,14 @@ the [DWN Sync Protocol](https://dwn-sync-spec.pages.dev)): a grant with no
 (excluding `https://identity.foundation/dwn/permissions` and grants narrowed by
 `modulePath` or `contextId`). Expired or revoked grants allow nothing.
 
-A client groups grants into sessions by `connectSession.id`, and when multiple
-complete sessions exist across the owner and delegate partitions it selects the
-one with the latest `connectSession.createdAt` (tie-broken by the greatest
-`connectSession.id`). It determines the session's state from its grants'
-`dateExpires` (not `connectSession.expiresAt`), using `connectSession.createdAt`
-only to compute the 10% `expiring-soon` window:
-
-| State | Condition |
-|---|---|
-| `none` | No complete session exists |
-| `revoked` | Any grant of the session has been revoked |
-| `expired` | The earliest `dateExpires` among the session's grants has passed |
-| `expiring-soon` | That time is near. By default: within one hour, or within 10% of the session's lifetime, whichever is less |
-| `active` | Otherwise |
+All session grants from the same approval share a `connectSession.id`.
+Companion revocation grants omit `connectSession`. Grant enforcement
+****MUST**** follow
+[Evaluating and Revoking Grants](https://dwn-spec.pages.dev#evaluating-and-revoking-grants)
+in the DWN specification; `connectSession.expiresAt` is display metadata and
+****MUST NOT**** be used for authorization decisions. Clients tracking multiple
+approvals for display may group grants by `connectSession.id` and prefer the
+latest `connectSession.createdAt`.
 
 ### Renewing a Session
 
@@ -1356,8 +1341,7 @@ The application hands the request to the wallet as a [[ref:Wallet URI]]:
 
 - `<wallet URI>` is the address of the wallet: a web page, such as
   `https://wallet.example/connect/app`, or an application link, such as
-  `enbox://connect`, which is what the reference client uses when it is given
-  no other.
+  `enbox://connect`.
 - `request_uri` is the value the relay returned when the request was stored.
 - `encryption_key` is the 32-byte key that encrypts the request.
 
@@ -1367,9 +1351,8 @@ wallet ****MUST**** read the parameters from the fragment only, and
 ****MUST**** ignore any of the same name in the query string. It
 ****MUST**** reject a key that does not decode to exactly 32 bytes.
 
-A wallet URI shown as a QR code has to fit in one. The reference client draws
-QR codes that hold at most 213 bytes, so wallet and relay URLs need to be
-short.
+When a Wallet URI is encoded as a QR code, wallet and relay base URLs should
+be kept concise so the URI fits in compact QR versions.
 
 An application that opens the wallet as a link in the same browser
 ****SHOULD**** open it in a new tab with `rel="noopener noreferrer"`, so that
@@ -1381,8 +1364,7 @@ handle on it.
 - **Keeping the request alive.** A request on the relay expires after
   `expires_in` seconds. Until a wallet has fetched it, an application that is
   still showing a QR code ****SHOULD**** store a fresh request before the old
-  one expires, and show the new Wallet URI. The reference client does so two
-  minutes before expiry.
+  one expires, and show the new Wallet URI.
 - **Polling and pre-approval handshake.** The application polls
   `GET /connect/handshake/:state` and `GET /connect/token/:state.jwt` at a
   bounded interval until a response arrives or its session timeout elapses. A
@@ -1464,9 +1446,9 @@ If the user refuses, the wallet navigates to:
 5. Otherwise fetches `GET /connect/token/:state.jwt` once (and ****MAY****
    briefly retry transient `204`, `404`, `429`, or `5xx` responses), treats
    `DENIED` as denial, decrypts the response with `responsePrivateKey` and
-   `enbox_key`, verifies it per [Checking a Response](#checking-a-response)
-   and [Checking the Response](#checking-the-response), and sends a best-effort
-   `POST /connect/complete`. For `"refresh"`, the application supplies its
+   `enbox_key`, verifies it per [Envelope Checks](#envelope-checks) and
+   [Response Type and Grant Checks](#response-type-and-grant-checks), and sends
+   a best-effort `POST /connect/complete`. For `"refresh"`, the application supplies its
    local delegate credentials matching `request.delegateDid`.
 
 ### Browser Popup `postMessage` Transport
@@ -1478,9 +1460,9 @@ windows is encrypted; there is no unencrypted fallback.
 **Opening the popup.** The application opens the page directly in the handler
 of the user's click, before doing anything asynchronous, or a popup blocker
 will stop it. If the user closes the popup before the wallet has announced
-itself, the exchange has failed. If they close it afterwards, the reference
-client waits 1.5 seconds for a response that may already be on its way, and
-then treats the request as denied. It waits at most 300 seconds overall.
+itself, the exchange has failed. If the user closes the popup afterwards, the
+application ****SHOULD**** allow a brief grace period for an in-flight response
+before treating the request as denied, and enforce a bounded overall timeout.
 
 **The five messages.**
 
@@ -1531,8 +1513,8 @@ then treats the request as denied. It waits at most 300 seconds overall.
    ```json
    { "type": "enbox-connect-ack" }
    ```
-   The wallet can then close its window. The reference wallet waits 5 seconds
-   for this message.
+   The wallet ****MAY**** wait briefly for this message before closing its
+   window.
 
 **Knowing who is on the other side.** This transport uses no verification
 symbols. What takes their place is that the browser tells each window the
