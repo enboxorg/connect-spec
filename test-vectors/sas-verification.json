@@ -1,0 +1,246 @@
+{
+  "suite": "web5-connect-spec/sas-verification",
+  "spec": "https://web5-connect-spec.pages.dev#pre-approval-sas-verification",
+  "description": "Deterministic pre-approval ECDH Short Authentication String (SAS) 3-of-9 verification vectors (X25519 + HKDF-SHA-256 over uint32be length-prefixed transcript fields and SHA-256(requestJwe) salt).",
+  "hkdfInfoPrefix": "enbox/connect/v2/sas",
+  "symbolCount": 3,
+  "paletteSize": 64,
+  "vectors": [
+    {
+      "id": "golden-minimal-sas",
+      "description": "Minimal deterministic golden vector verifying symmetric app/wallet derivation and exact 3-symbol selection.",
+      "requestJwe": "header..iv.ciphertext.tag",
+      "state": "fixed-state-token-0001",
+      "nonce": "fixed-nonce-token-0001",
+      "responseKeyPrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "ERERERERERERERERERERERERERERERERERERERERERE",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "responseKeyPublicJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "walletHandshakePrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "sharedSecretHex": "9e004098efc091d4ec2663b4e9f5cfd4d7064571690b4bea97ab146ab9f35056",
+      "saltHex": "68b42af5d8d7161f66bfb399b15d0d196f011146c291b86ba298bfe7bd79d603",
+      "infoRound0Hex": "00000014656e626f782f636f6e6e6563742f76322f7361730000001666697865642d73746174652d746f6b656e2d303030310000001666697865642d6e6f6e63652d746f6b656e2d303030310000002b653036516d37355f5f6b54455a614967413331676a754e596c394d652d584c776633534a4c4c443350784d0000002b4436706f54744b495a376c5f536d6f74376c33347a70644f647263426a6a38696f6354504a6e685844794100000000",
+      "hkdfRound0Hex": "1fd75e7299abc2a6bd961b9b25538d8ec0eff202050e1ccd349225cdd52907e0",
+      "expectedSymbols": [
+        {
+          "id": 31,
+          "emoji": "⚡",
+          "label": "Bolt"
+        },
+        {
+          "id": 23,
+          "emoji": "🍩",
+          "label": "Donut"
+        },
+        {
+          "id": 30,
+          "emoji": "⭐",
+          "label": "Star"
+        }
+      ]
+    },
+    {
+      "id": "relay-request-end-to-end-sas",
+      "description": "End-to-end SAS derivation paired with jwe-envelopes.json relay-request-dir-xc20p and relay-response-ecdh-es-apu-apv.",
+      "requestJwe": "eyJhbGciOiJkaXIiLCJjdHkiOiJKV1QiLCJlbmMiOiJYQzIwUCIsInR5cCI6ImVuYm94LWNvbm5lY3QtcmVxIn0..iBiOjChc1Evrt11q-ZUQijs733Y1H8mp.Kt9XV1-CKVuhv_uA9nQ73Pzs2bv8_OPZNrUePo7yzYinTlvSXz2rMNfVZROHDjax_gOLW8Gb9HMoWG1kQ4mcPG5-pmB51JC_cNGgpTyjXwT_FZi_ScbmDb8c0p0xGIrP7z5SqEKJhvrDtpoiu6vqJ0c0p1jc4dq3Dg2XTSiKAejYF1hpc54P1ISe5gcUvFQevgWDse0yIfi8r3u5LMqepesP62JtRqXqCad1BDf_j9ER-D022lTNKD1jXQ5-n8kd8sfRgtGiG7IK8lFSkGva6RB653Byyv2JWQi99ipJ78gURve6Y9_hOVyVYf3uBD3D4rYiuxtEmKV76Sf7lAcTbhaHSu9scijNE-xQuqnwxikRnBeK7igWBRPcn3U34GPavJ_K-yDdVpS49laKLEV6aCbjvfvaNQBqxfEnsT6N5k6z4exlN_xSslTCGh3wx7R0QH89C5l_mXN6lBwoe0Gq1hxAbSP8PjY-FE5ElMyzo7l36dmjvrPyoOT1HZhAnEt-wM_ZSxcxr1HcvtFAS1jfy_iCcCjpKDOk1BKQAZQDCeper0pAW4jUQ7AHYSWzHLqZSQtwWU2n-7v286EzFKvD6mkhpYnXn1vDyidpAUs-VxlasLsVOqrFDe940V9XGIhM-dTWwtjpW5g1RuCgWBHbtUBOr_z31PVIeMh1C9SkzYf2FN_BE0Utk3OIJtzAIHt7GMuS1rlz5w-qfeXRcMfAV6yAz8wKwj9p9pX8dLmhgS7zlcS2UQ8P-S52oTVY3LiLBHxH2U_tdb5fATfbn0aFgzCjspqsvHFPH-5zigXPkle-rSN_gXLhuDfFV1QZK21df0WNt0R7hVAjqeF-ucFeV9J_pTF9ov15m3BFz8XXNz6RxCZg_hjv00efL0McO4MMOjfdY8hMKkhkYRnF9Le5H8ni7SooQKVazrth9ZKzcfQD1lbeTYA8WpYP_PCKBtQyQes8rfKiK0q2CZnw12BDfrK6jbv8Ksa6j0MIkOFl-Sgc5iBil5m2e38iVa3d2MXU0BPcURJWll_UYwrddzOI3yctB2TqWO7UDF475Akvr8FJX_2knjAMoSqIq8p_EXljzkP_vWHGZRoX4_8zJS6xf0JXl5nauP3IQShQNPFZoFfBg2DQfT_PVsvhGlLAtRub5ydgcD4U106-_h--jvqVrAJj-lEdfHcgnRswvJj-RPK-8On5dWxbml6l6O6av8oDjuUeUHyyvsZKHL5SCqBzOAZoWd_gVyHF1iouU31e0wwAQwXfTCk4AVooUV0zZWrUD-nrqUXaNOlDj_GVeGqrJIy54xAASuGohxoZy744bjx5BpGxvgKJ_MhhwpbxFq9Y0FJjxOUJ9lM_-Zegesx-vT-771YS4TQPF3GgKpOGJcKJDkrE0rqgZ4hmykgS0DL573bAGTwCTL62C7cAXFjx9-C_bQOI-rIj7IvxPnmrTWe2Z_APIEpAgsYGuxLiPHVT-popm2E0YIeChor9qHZNXdkSFRim6Wp6E0YWYbift1KcAYYw_GHMQSZmrwHtz4lhYVD8hnhB2W08pOKkc0OuLIiGsu78Rj1sgnIqFzZgqKsMgDyMqohtoG2U7xViC8JKskXBeyZDKieKnSPQJqLuhLEt8lxNXA32wQzMgdUtW24kYK50amP-mrfmcfXvSNIESsW3-V8GHWllvKPn1z4Qi5IAxYDq1DQ3OYubtHhHwStfUpQYK6L-kOnOCIHU2uLYdCUfIxn0GxB9EkvdgEo3OBh8aG7GCoY-pv6nFpPzlfIocIucfiMOUJxFHBji2d5pHC5VSASQGm-onqAO-kh8zcvNnOsqHlKSHPqz6Zx1EUlBX6eundBZvmAVSR07bF08CJy3lC7GalUVFvb6c-K8AhQmYg5dMvhRCvfSZaYnisDw8fD0LQ0gjtS4Fz3kJKo0TApwFQI2.oN5O2SwJhtaCy3I5uQ9KQA",
+      "state": "Lfiq53fzVXb4Ll7r5XHUXA",
+      "nonce": "NsOu7LXXPz0IC75XO1e-FQ",
+      "responseKeyPrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "DEej2dVY-euI9Fys90Ut36vL79hJOWDaoiJAvkeuQsY",
+        "x": "1gMaU5XqOCcM1dwZo1-swmxJBzUScz_D_s4c9XPpuEQ"
+      },
+      "responseKeyPublicJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "1gMaU5XqOCcM1dwZo1-swmxJBzUScz_D_s4c9XPpuEQ"
+      },
+      "walletHandshakePrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "REREREREREREREREREREREREREREREREREREREREREQ",
+        "x": "_y7kVgHsG2cxDHeQQEWFrmlzMe7hwfjPJBlzHB__Pms"
+      },
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "_y7kVgHsG2cxDHeQQEWFrmlzMe7hwfjPJBlzHB__Pms"
+      },
+      "sharedSecretHex": "23a2650b964879ea3d94688af12f5f7b2f1fc0068eedb2b16498db52c5f8703f",
+      "saltHex": "7a821d00d3d3072e01ba27213621788433f97baa739a4c9cafa4415088f77af1",
+      "infoRound0Hex": "00000014656e626f782f636f6e6e6563742f76322f736173000000164c6669713533667a565862344c6c3772355848555841000000164e734f75374c5858507a3049433735584f31652d46510000002b31674d61553558714f43634d3164775a6f312d73776d784a427a5553637a5f445f733463395850707545510000002b5f79376b56674873473263784448655151455746726d6c7a4d65376877666a504a426c7a48425f5f506d7300000000",
+      "hkdfRound0Hex": "d8fff2a0ce1f197f03035299b647344c64b730aacdc650011c772c19fa124ecd",
+      "expectedSymbols": [
+        {
+          "id": 24,
+          "emoji": "☕",
+          "label": "Coffee"
+        },
+        {
+          "id": 63,
+          "emoji": "🎯",
+          "label": "Target"
+        },
+        {
+          "id": 50,
+          "emoji": "💎",
+          "label": "Gem"
+        }
+      ]
+    },
+    {
+      "id": "transcript-boundary-nul-a",
+      "description": "Length-prefixed transcript encoding disambiguates embedded NUL bytes (compare with transcript-boundary-nul-b).",
+      "requestJwe": "header..iv.ciphertext.tag",
+      "state": "a\u0000b",
+      "nonce": "c",
+      "responseKeyPrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "ERERERERERERERERERERERERERERERERERERERERERE",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "responseKeyPublicJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "walletHandshakePrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "sharedSecretHex": "9e004098efc091d4ec2663b4e9f5cfd4d7064571690b4bea97ab146ab9f35056",
+      "saltHex": "68b42af5d8d7161f66bfb399b15d0d196f011146c291b86ba298bfe7bd79d603",
+      "infoRound0Hex": "00000014656e626f782f636f6e6e6563742f76322f7361730000000361006200000001630000002b653036516d37355f5f6b54455a614967413331676a754e596c394d652d584c776633534a4c4c443350784d0000002b4436706f54744b495a376c5f536d6f74376c33347a70644f647263426a6a38696f6354504a6e685844794100000000",
+      "hkdfRound0Hex": "37bb924ed650bba20abfce57605bb904c9c824e68a1a4f1e62cce2be8d8e8ada",
+      "expectedSymbols": [
+        {
+          "id": 55,
+          "emoji": "⏰",
+          "label": "Clock"
+        },
+        {
+          "id": 59,
+          "emoji": "🧩",
+          "label": "Puzzle"
+        },
+        {
+          "id": 18,
+          "emoji": "🍉",
+          "label": "Melon"
+        }
+      ]
+    },
+    {
+      "id": "transcript-boundary-nul-b",
+      "description": "Length-prefixed transcript encoding counterpart with shifted NUL boundary; MUST yield different HKDF info and output than transcript-boundary-nul-a.",
+      "requestJwe": "header..iv.ciphertext.tag",
+      "state": "a",
+      "nonce": "b\u0000c",
+      "responseKeyPrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "ERERERERERERERERERERERERERERERERERERERERERE",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "responseKeyPublicJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "walletHandshakePrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA"
+      },
+      "sharedSecretHex": "9e004098efc091d4ec2663b4e9f5cfd4d7064571690b4bea97ab146ab9f35056",
+      "saltHex": "68b42af5d8d7161f66bfb399b15d0d196f011146c291b86ba298bfe7bd79d603",
+      "infoRound0Hex": "00000014656e626f782f636f6e6e6563742f76322f7361730000000161000000036200630000002b653036516d37355f5f6b54455a614967413331676a754e596c394d652d584c776633534a4c4c443350784d0000002b4436706f54744b495a376c5f536d6f74376c33347a70644f647263426a6a38696f6354504a6e685844794100000000",
+      "hkdfRound0Hex": "e257bca022c8c3bed7a5a9e660f7639fa86807f26b25134bb6c3e5bf3e71ca72",
+      "expectedSymbols": [
+        {
+          "id": 34,
+          "emoji": "⛄",
+          "label": "Snowman"
+        },
+        {
+          "id": 23,
+          "emoji": "🍩",
+          "label": "Donut"
+        },
+        {
+          "id": 60,
+          "emoji": "🔨",
+          "label": "Hammer"
+        }
+      ]
+    }
+  ],
+  "negativeCases": [
+    {
+      "id": "low-order-x25519-wallet-epk",
+      "description": "RFC 7748 low-order X25519 peer public key (32 zero bytes) yields an all-zero shared secret and MUST be rejected.",
+      "requestJwe": "header..iv.ciphertext.tag",
+      "state": "fixed-state-token-0001",
+      "nonce": "fixed-nonce-token-0001",
+      "responseKeyPrivateJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "d": "ERERERERERERERERERERERERERERERERERERERERERE",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "responseKeyPublicJwk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"
+      },
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "expectedFailure": "all-zero-shared-secret"
+    },
+    {
+      "id": "non-canonical-base64url-x",
+      "description": "Non-canonical 32-byte base64url x coordinate (non-zero unused low 2 bits in final char) MUST be rejected.",
+      "walletEpk": {
+        "kty": "OKP",
+        "crv": "X25519",
+        "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"
+      },
+      "expectedFailure": "invalid-x25519-public-jwk"
+    }
+  ]
+}
