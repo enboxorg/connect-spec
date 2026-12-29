@@ -36,9 +36,12 @@ An application can ask for three things:
    names, that the user controls their DID.
 
 The request and the response are signed and end-to-end encrypted. They travel
-by one of two routes: through a **relay**, which lets the wallet be on another
-device and be reached by a QR code or a link; or directly between two browser
-windows, with **`postMessage`**.
+by one of three routes: through a **relay** with pre-approval verification
+symbols, which lets the wallet be on another device and be reached by a QR
+code or a link; through a **same-device redirect**, which navigates the
+current browser tab to the wallet and returns via a fragment secret while the
+ciphertext transits the relay; or directly between two browser windows, with
+**`postMessage`**.
 
 ## Status of This Document
 
@@ -179,6 +182,30 @@ front of the user before any DWN grants are minted. Anyone who intercepts the
 QR code can read the request, but cannot spoof a response without matching the
 symbols bound to the wallet's handshake key.
 
+### The Redirect Transport
+
+When a mobile browser cannot keep a popup opener channel open across
+navigations, the application can navigate the current tab to the wallet while
+passing ciphertext through the relay and a fresh 256-bit secret back in the
+return URL fragment.
+
+1. The application stores the sealed request on the relay with
+   `reply.mode` set to `"redirect"`, persists only its ephemeral handshake
+   state, and navigates to the [[ref:Wallet URI]] without polling the relay
+   while away.
+2. The wallet fetches and opens the request, optionally verifies `redirectUri`
+   against the application origin's `/.well-known/enbox-app` manifest, runs
+   approval, generates a 32-byte `responseSecret`, seals the response with
+   `responseKey` and `responseSecret`, stores it on the relay, and navigates
+   back to `<redirectUri>#enbox_state=<state>&enbox_key=<base64url(responseSecret)>`
+   (or `#enbox_state=<state>&enbox_error=denied`).
+3. On return, the application validates the fragment against its pending
+   session, scrubs the fragment from the URL, fetches the single-use response
+   from the relay, decrypts it with both `responsePrivateKey` and `enbox_key`,
+   and reports completion.
+
+See [Same-Device Redirect Transport](#same-device-redirect-transport).
+
 ### The Popup Transport
 
 When the wallet is a web application in the same browser, no relay is needed.
@@ -186,9 +213,11 @@ The application opens the wallet in a popup, and the two exchange messages
 with `postMessage`. The browser tells each side the other's origin, which
 authenticates the channel without verification symbols.
 
-1. The application opens the wallet's page in a popup.
+1. The application opens the wallet's page in a popup and may send an
+   `enbox-connect-hello` ping pinned to the wallet's origin so the wallet can
+   verify the opener's origin even when the referrer is absent.
 2. The wallet creates a throwaway X25519 key pair and posts its public key to
-   the window that opened it.
+   the verified opener origin.
 3. The application encrypts the request to that key and posts it.
 4. The wallet decrypts and verifies the request, shows it to the user, carries
    it out, and posts the encrypted response, or `DENIED`.
@@ -522,24 +551,28 @@ application announces a local DWN server; see the DWN Transport Protocol.
   - `challenge` — 22 to 128 base64url characters, issued by the relying service for one use.
 - `permissionRequests` — ****REQUIRED****. An array of `{ moduleDefinition, permissionScopes }` objects with no other properties. `moduleDefinition` is a DWN module definition; `permissionScopes` is an array of DWN permission scopes for that module (see [Permission Model](#permission-model)). It is `[]` when `requestType` is `"authenticate"`.
 - `requestedSessionTtlSeconds` — ****OPTIONAL****. The grant lifetime the application would like, in seconds. Advisory. It ****MUST**** be a finite number that rounds down to at least 1. Not allowed with `"authenticate"`.
-- `delegateDid` — ****OPTIONAL****. A DID the application already controls and wants the grants issued to. ****REQUIRED**** for `"refresh"`; not allowed with `"authenticate"`. When omitted on `"connect"`, the wallet creates a new delegate DID and returns its keys in `delegatePortableDid`.
+- `delegateDid` — ****OPTIONAL****. A DID the application already controls and wants the grants issued to. ****REQUIRED**** for `"refresh"`; not allowed with `"authenticate"`; not allowed when `reply.mode` is `"redirect"` unless `requestType` is `"refresh"`. When omitted on `"connect"`, the wallet creates a new delegate DID and returns its keys in `delegatePortableDid`.
 - `requestType` — ****OPTIONAL****. `"connect"` (the default), `"refresh"`, or `"authenticate"`.
 - `expectedProviderDid` — ****OPTIONAL****. The owner DID the application expects. A wallet ****MUST**** refuse to answer as any other DID.
 - `supportedDidMethods` — ****REQUIRED****. The DID methods the application accepts for the owner DID, such as `["did:dht", "did:jwk"]`.
-- `nonce`, `state` — ****REQUIRED****. Non-empty random strings; clients ****SHOULD**** generate at least 128 bits of entropy (for example, 16 random bytes encoded as unpadded base64url). The response echoes both. When `reply.mode` uses a relay, `state` ****MUST**** match `^[A-Za-z0-9_-]{1,256}$`.
+- `nonce`, `state` — ****REQUIRED****. Non-empty random strings; clients ****SHOULD**** generate at least 128 bits of entropy (for example, 16 random bytes encoded as unpadded base64url). The response echoes both. When `reply.mode` is `"direct_post"` or `"redirect"`, `state` ****MUST**** match `^[A-Za-z0-9_-]{1,256}$`.
 - `responseKey` — ****REQUIRED****. A fresh X25519 public key, as a canonical public JWK (`kty: "OKP"`, `crv: "X25519"`, canonical 32-byte unpadded base64url `x`, with no private part). The response is encrypted to it.
 - `reply` — ****REQUIRED****. One of:
-  - `{ "mode": "direct_post", "callbackUrl": "<url>" }` on the Relay Transport; or
+  - `{ "mode": "direct_post", "callbackUrl": "<url>" }` on the Relay Transport;
+  - `{ "mode": "redirect", "callbackUrl": "<url>", "redirectUri": "<url>" }` on the Same-Device Redirect Transport; or
   - `{ "mode": "post_message" }` on the Popup Transport.
   - `callbackUrl` ****MUST**** be a valid `https:` URL (or `http:` on loopback `localhost`, `127.0.0.1`, or `[::1]`) of 1 to 2,048 characters with no whitespace, ASCII control characters, backslashes, user information, port `0`, or fragment.
+  - `redirectUri` ****MUST**** satisfy all `callbackUrl` constraints, ****MUST NOT**** contain a query string (`?`), and ****MUST**** be in canonical URL form (matching the URL parser's serialized URL or bare origin).
 
 A request that contains `authentication` is validated more strictly, because
 the proof covers the whole request: `clientDid` ****MUST**** be a bare `did:jwk`
 (no path, query, or fragment); `appName` is 1 to 256 characters; `nonce` and
 `state` are 22 to 128 base64url characters; `permissionRequests` has at most 32
 entries; `supportedDidMethods` has 1 to 8 distinct entries of the form
-`did:<method>`; `callbackUrl`, when present, is 1 to 2048 characters; and the
-request in canonical form is at most 262,144 bytes (see
+`did:<method>`; `callbackUrl`, when present, is 1 to 2048 characters; when
+`reply.mode` is `"redirect"`, `redirectUri` ****MUST**** use `https:` and share
+the exact origin of `authentication.audience`; and the request in canonical
+form is at most 262,144 bytes (see
 [Owner Authentication Proofs](#owner-authentication-proofs)).
 
 ### `ConnectResponse`
@@ -720,10 +753,11 @@ How the content encryption key is agreed depends on the envelope:
 
 | Envelope | Algorithm | Content Encryption Key |
 |---|---|---|
-| Request on the Relay Transport | `dir` | The random 32-byte key in the [[ref:Wallet URI]] |
-| Request on the popup transport | `ECDH-ES` | Derived from the wallet's X25519 key, with `apv` bound to the wallet's origin |
+| Request on the Relay or Redirect Transport | `dir` | The random 32-byte key in the [[ref:Wallet URI]] |
+| Request on the Popup Transport | `ECDH-ES` | Derived from the wallet's X25519 key, with `apv` bound to the wallet's origin |
 | Response on the Relay Transport (`direct_post`) | `ECDH-ES` | Derived from the request's `responseKey`, with `apu` bound to `state` and `apv` bound to `walletEpk.x` |
-| Response on the popup transport (`post_message`) | `ECDH-ES` | Derived from the request's `responseKey`, with `apu` bound to `state` and no `apv` |
+| Response on the Redirect Transport (`redirect`) | `ECDH-ES` | Derived from `responseKey` with `apu` bound to `state` and no `apv`, strengthened via HKDF-SHA-256 with `responseSecret` |
+| Response on the Popup Transport (`post_message`) | `ECDH-ES` | Derived from the request's `responseKey`, with `apu` bound to `state` and no `apv` |
 
 A recipient ****MUST**** check, before anything else, that `alg` and `enc` are
 exactly the ones this table gives for the envelope it expects, and that `typ`
@@ -771,10 +805,10 @@ same names. An absent parameter is the empty string, and contributes only
   verified [[ref:Handshake Key]]'s `walletEpk.x` directly (its 32 decoded bytes
   enter the Concat KDF as `apv`). The application ****MUST**** check that `apu`
   matches `state` and `apv` matches the pinned `walletEpk.x`.
-- **A popup (`post_message`) response** has `apu` equal to the unpadded
-  base64url encoding of the request's `state`, and **no `apv`**. The
-  application ****MUST**** check that `apu` matches `state` and ****MUST****
-  reject the response if `apv` is present.
+- **A popup (`post_message`) or redirect (`redirect`) response** has `apu`
+  equal to the unpadded base64url encoding of the request's `state`, and **no
+  `apv`**. The application ****MUST**** check that `apu` matches `state` and
+  ****MUST**** reject the response if `apv` is present.
 
 ```json
 {
@@ -791,6 +825,28 @@ same names. An absent parameter is the empty string, and contributes only
   }
 }
 ```
+
+#### Redirect Response Secret
+
+On the Same-Device Redirect Transport (`reply.mode` of `"redirect"`), the
+wallet generates a fresh 32-byte non-zero `responseSecret` and passes the
+Concat KDF key once more through HKDF-SHA-256 ([[spec:RFC5869]]):
+
+```
+key = HKDF-SHA-256(
+  ikm    = key,
+  salt   = responseSecret,
+  info   = UTF8("enbox/connect/v2/redirect-secret"),
+  length = 32 bytes
+)
+```
+
+Implementations ****MUST**** reject a `responseSecret` that is not 32 bytes or
+is all zeros, and ****MUST NOT**** combine `responseSecret` with a
+`direct_post` handshake `apv` on the same response. The `responseSecret`
+travels solely in the return URL fragment (`enbox_key`) and never touches the
+relay, so decrypting a redirect response requires both `responsePrivateKey`
+and `enbox_key`.
 
 #### Pre-Approval SAS Verification
 
@@ -1175,8 +1231,17 @@ These are not requirements.
 
 ### Checking the Response
 
-After opening the response and making the checks in
-[Checking a Response](#checking-a-response), and before using anything in it,
+For every response, after completing the envelope checks in
+[Checking a Response](#checking-a-response), a client ****MUST**** verify that:
+
+- the response matches the request type (`ConnectAuthenticationResponse` with
+  `responseType: "authentication"` for `authenticate`; `ConnectResponse`
+  without `responseType` for `connect` and `refresh`); and
+- `authenticationProof` is present exactly when the request included
+  `authentication` (verifying any requested proof per
+  [Owner Authentication Proofs](#owner-authentication-proofs)).
+
+For `connect` and `refresh` responses, before using anything in the response,
 a client ****MUST**** also check that:
 
 1. if it supplied a `delegateDid`, the response's `delegateDid` is that DID; and if it did not, the response contains `delegatePortableDid`, whose DID is then the delegate;
@@ -1185,12 +1250,15 @@ a client ****MUST**** also check that:
 4. every other grant is within a scope the client requested: it has the same `interface` and `method` as a requested scope, and every property of that requested scope has the same value in the grant; and
 5. if `permissionRequests` is non-empty, at least one such grant is present.
 
-A response that fails a check ****MUST**** be rejected. The grants already
-exist on the owner's nodes by then, so the client ****SHOULD**** tell the user
-to revoke the session in their wallet.
+A response that fails a check ****MUST**** be rejected. For a rejected
+`connect` or `refresh` response, the grants already exist on the owner's nodes
+by then, so the client ****SHOULD**** tell the user to revoke the session in
+their wallet.
 
-Because of rule 5, a request must ask for at least one scope. A request whose
-modules are all dependencies, with no scopes at all, cannot succeed.
+An empty `permissionRequests` list allows zero grants; because of rule 5, a
+non-empty `permissionRequests` list must include at least one scope (a
+non-empty list containing only dependency modules with no scopes cannot
+succeed).
 
 ### Using the Grants
 
@@ -1294,6 +1362,81 @@ handle on it.
   one final `GET /connect/handshake/:state` lookup and ****MUST**** fail closed
   if no valid `walletEpk` is available.
 
+### Same-Device Redirect Transport
+
+On same-device mobile flows where popup windows cannot reliably communicate
+across navigations, the application and wallet use the relay for ciphertext
+delivery and a same-tab navigation with a fragment secret to bind the return.
+Grants created over this transport record `connectSession.transport` as
+`"relay"`.
+
+**1. Preparing the request.** The application constructs a `ConnectRequest`
+with `reply: { "mode": "redirect", "callbackUrl", "redirectUri" }`, seals it
+with `alg: "dir"` and a 32-byte `requestKey`, and pushes it to
+`POST /connect/par`. Before navigating to the [[ref:Wallet URI]], the
+application retains only the ephemeral handshake context needed to validate
+and decrypt the return (and to recompute `request_hash` when authenticating).
+It ****MUST NOT**** store long-lived delegate private keys in temporary
+redirect state, and ****MUST NOT**** poll `GET /connect/token/:state.jwt`
+while navigated away.
+
+**2. Wallet verification and return.** The wallet fetches and opens the
+request from the relay, validates `reply.redirectUri` and `reply.callbackUrl`,
+and rejects any pre-supplied `delegateDid` unless `requestType` is `"refresh"`.
+The wallet ****MAY**** verify `redirectUri` against the application origin's
+optional manifest (for an `https:` or loopback `http:` origin):
+
+```
+GET <app origin>/.well-known/enbox-app
+```
+
+```json
+{ "redirectUris": ["https://notes.example/connect/return"] }
+```
+
+When fetching `/.well-known/enbox-app`, a wallet ****MUST NOT**** follow HTTP
+redirects, ****MUST**** enforce a bounded body limit (at most 64 KiB) and at
+most 32 entries in `redirectUris`, and ****MUST**** accept only entries that
+pass `redirectUri` validation and match the exact queried origin.
+
+After approval, the wallet generates a fresh non-zero 32-byte
+`responseSecret`, seals the response with `responseKey` and `responseSecret`
+(see [Redirect Response Secret](#redirect-response-secret)), POSTs the
+ciphertext to `callbackUrl`, and navigates to:
+
+```
+<redirectUri>#enbox_state=<state>&enbox_key=<base64url(responseSecret)>
+```
+
+If the user refuses, the wallet navigates to:
+
+```
+<redirectUri>#enbox_state=<state>&enbox_error=denied
+```
+
+**3. Completing on return.** On return, the application:
+
+1. ****MUST**** read `enbox_state`, `enbox_key`, and `enbox_error` from the
+   URL **fragment** only (ignoring query parameters), requiring `enbox_state`
+   and **exactly one** of `enbox_key` or `enbox_error=denied` (rejecting
+   duplicate parameters, both, neither, any other `enbox_error` value, or an
+   `enbox_key` that is not canonical non-zero 32-byte unpadded base64url).
+2. ****MUST**** verify that the pending handshake has not expired under a
+   bounded client policy, that the return URL matches the requested
+   `redirectUri` origin and path with no query string, and that `enbox_state`
+   matches the request's `state`.
+3. ****SHOULD**** scrub the fragment from the URL and discard the temporary
+   handshake state once those preconditions pass.
+4. If `enbox_error` is `"denied"`, treats the request as denied without
+   fetching the relay token.
+5. Otherwise fetches `GET /connect/token/:state.jwt` once (and ****MAY****
+   briefly retry transient `204`, `404`, `429`, or `5xx` responses), treats
+   `DENIED` as denial, decrypts the response with `responsePrivateKey` and
+   `enbox_key`, verifies it per [Checking a Response](#checking-a-response)
+   and [Checking the Response](#checking-the-response), and sends a best-effort
+   `POST /connect/complete`. For `"refresh"`, the application supplies its
+   local delegate credentials matching `request.delegateDid`.
+
 ### Browser Popup `postMessage` Transport
 
 The wallet's page for this transport is at
@@ -1307,9 +1450,19 @@ itself, the exchange has failed. If they close it afterwards, the reference
 client waits 1.5 seconds for a response that may already be on its way, and
 then treats the request as denied. It waits at most 300 seconds overall.
 
-**The four messages.**
+**The five messages.**
 
-1. Wallet to application, when the wallet's page has loaded:
+1. Application to wallet (optional readiness ping, sent until `enbox-connect-loaded` arrives):
+   ```json
+   { "type": "enbox-connect-hello" }
+   ```
+   Posted only to the wallet's exact origin, never `*`. Lets the wallet
+   discover the opener's browser-verified origin via `event.origin` when
+   `document.referrer` is absent (for example under
+   `Referrer-Policy: no-referrer`).
+2. Wallet to application, when the wallet's page has loaded (and re-emitted if
+   an `enbox-connect-hello` arrives from the verified opener before the
+   request):
    ```json
    {
      "type": "enbox-connect-loaded",
@@ -1321,10 +1474,10 @@ then treats the request as denied. It waits at most 300 seconds overall.
      "walletOrigin": "https://wallet.example"
    }
    ```
-   `walletEpk` is an X25519 public key the wallet has created for this
-   exchange. The application ****MUST**** check that it is one, and that
-   `walletOrigin` is the origin of the page it opened.
-2. Application to wallet:
+   `walletEpk` is a canonical X25519 public key the wallet has created for
+   this exchange. The application ****MUST**** check that it is valid, and
+   that `walletOrigin` is the origin of the page it opened.
+3. Application to wallet:
    ```json
    {
      "type": "enbox-connect-request",
@@ -1334,7 +1487,7 @@ then treats the request as denied. It waits at most 300 seconds overall.
    The request is encrypted to `walletEpk`, with `apv` set to `walletOrigin`
    (see [Deriving a Key with `ECDH-ES`](#deriving-a-key-with-ecdh-es)). Its
    `reply` is `{ "mode": "post_message" }`.
-3. Wallet to application:
+4. Wallet to application:
    ```json
    {
      "type": "enbox-connect-response",
@@ -1342,7 +1495,7 @@ then treats the request as denied. It waits at most 300 seconds overall.
    }
    ```
    (When the user refuses the request, `payload` is the literal string `"DENIED"`.)
-4. Application to wallet, as soon as it has opened and verified the response:
+5. Application to wallet, as soon as it has opened and verified the response:
    ```json
    { "type": "enbox-connect-ack" }
    ```
@@ -1358,11 +1511,15 @@ origin the sender names.
   to `*`.
 - Each side ****MUST**** ignore any message whose origin, or whose source
   window, is not the one it expects.
-- The wallet learns the application's origin from its own configuration, or
-  else from the page's referrer. If it has neither, it ****MUST**** refuse
-  to proceed. An application page therefore ****MUST NOT**** suppress the
-  referrer, whether with `Referrer-Policy: no-referrer` or by opening the
-  popup with `noreferrer`.
+- The wallet establishes a verified non-opaque application origin from: (1)
+  its own explicit configuration, (2) a cross-origin `document.referrer`, (3)
+  the browser-verified `event.origin` of an `enbox-connect-hello` message
+  whose `event.source` is the opener window (superseding a same-origin
+  `document.referrer`), or (4) a same-origin `document.referrer` if no
+  `enbox-connect-hello` arrives. If no valid non-opaque origin is established,
+  the wallet ****MUST**** refuse to proceed. An application ****MUST NOT****
+  open the popup with `noopener` or `noreferrer`, which severs the opener
+  window reference.
 - The wallet ****MUST**** check that the request's `apv` is its own origin,
   and that its `reply.mode` is `post_message`.
 
@@ -1420,6 +1577,12 @@ Which of the resulting grants are delegated is given under
   enforces a single-use 3-of-9 match before minting any grants and binds
   `walletEpk.x` into the response JWE's `apv` so an untrusted relay cannot
   split-view a different handshake key.
+- **Same-device redirects bind the return via a fragment secret.** The
+  256-bit `responseSecret` travels only in `#enbox_key` (never over HTTP or to
+  the relay), `redirectUri` forbids query strings and fragments (preventing
+  open-redirector chains and fragment reattachment), new redirect requests
+  cannot pre-supply `delegateDid`, and wallets may verify `redirectUri`
+  against `/.well-known/enbox-app` without following redirects.
 - **Origins take the place of verification symbols in a browser.** Each side
   posts only to the other's exact origin and ignores messages from anywhere
   else, and a request is bound to the wallet's origin by `apv`.
