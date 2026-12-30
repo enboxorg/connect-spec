@@ -706,7 +706,8 @@ delegation properties:
 
 A request or response is protected twice. It is first **signed**, as a JWT, so
 that its recipient knows it was not altered. The JWT is then **encrypted**, as
-a JWE, so that nobody else can read it.
+a JWE, so that nobody else can read it. All base64url encodings in this
+specification are unpadded (RFC 4648 §5, without `=`).
 
 ### Signing
 
@@ -721,9 +722,9 @@ The payload is signed as a compact JWS ([[spec:RFC7515]]) with the header
 ```
 
 - The signer is always a `did:jwk` with an Ed25519 key. A verifier
-  ****MUST**** require `alg` to be `EdDSA` and `kid` to name a `did:jwk`, and
-  takes the public key from the DID itself. Nothing is resolved over a
-  network.
+  ****MUST**** require `alg` to be `EdDSA` and `kid` to be `<signerDid>#0`
+  (the `did:jwk` verification method ID), and takes the public key from the
+  DID itself. Nothing is resolved over a network.
 - A **request** is signed by the DID in its `clientDid`. A wallet ****MUST****
   reject a request whose signer is any other.
 - A **response** is signed by the delegate, when the wallet created it; and
@@ -1106,7 +1107,7 @@ wallet can later show the user which application holds which grants:
 | Property | Limit | Meaning |
 |---|---|---|
 | `id` | 128 characters | ****REQUIRED****. An identifier shared by the grants of one approval |
-| `createdAt`, `expiresAt` | | ****REQUIRED****. Timestamps. `expiresAt` equals the grants' `dateExpires` |
+| `createdAt`, `expiresAt` | | ****REQUIRED****. DWN microsecond UTC timestamps (`YYYY-MM-DDTHH:MM:SS.ssssssZ`). `expiresAt` equals the grants' `dateExpires` |
 | `applicationId` | 512 | From the request |
 | `appName` | 128 | From the request |
 | `appIcon` | 2048 | From the request |
@@ -1286,15 +1287,21 @@ succeed).
 ### Using the Grants
 
 A client stores the grants where its own node can find them, and invokes them
-as the DWN specification defines: `delegated` grants by signing as the
-delegate on the owner's behalf, and the `Modules`/`Query` grant by
-`permissionGrantId`.
+as the DWN specification defines:
 
-What a client may synchronize follows from its `Messages`/`Read` grants (see
-the [DWN Sync Protocol](https://dwn-sync-spec.pages.dev)): a grant with no
-`module` allows everything, and a whole-module grant allows that module
-(excluding `https://identity.foundation/dwn/permissions` and grants narrowed by
-`modulePath` or `contextId`). Expired or revoked grants allow nothing.
+| Request | How the delegate invokes authority |
+|---|---|
+| `Records` methods on the owner's behalf | Embed `authorDelegatedGrant` |
+| Tenant feed and `MessagesRead` | Supply `permissionGrantIds` |
+| Role-authorized `MessagesQuery` or `MessagesSubscribe` | Set `moduleRole`, omit `permissionGrantIds`, and embed `authorDelegatedGrant` when signing for the role holder |
+| `ModulesQuery` | Supply `permissionGrantId` |
+
+An unscoped `Messages`/`Read` grant permits full sync. A whole-module grant
+permits sync of that module, including its related permission and encryption
+records. Follow [Sync Scopes](https://dwn-sync-spec.pages.dev#sync-scopes) in
+the DWN Sync Protocol when choosing modules and their dependencies. A grant
+restricted to a path or context does not authorize a full or module-set
+replica. Expired or revoked grants allow nothing.
 
 All session grants from the same approval share a `connectSession.id`.
 Companion revocation grants omit `connectSession`. Grant enforcement
@@ -1336,7 +1343,7 @@ offline still takes effect.
 The application hands the request to the wallet as a [[ref:Wallet URI]]:
 
 ```
-<wallet URI>#request_uri=<request_uri, percent-encoded>&encryption_key=<key, base64url>
+<wallet URI>#request_uri=<request_uri, percent-encoded>&encryption_key=<key, unpadded base64url>
 ```
 
 - `<wallet URI>` is the address of the wallet: a web page, such as
