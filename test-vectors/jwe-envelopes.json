@@ -1,6 +1,6 @@
 {
-  "suite": "web5-connect-spec/jwe-envelopes",
-  "spec": "https://web5-connect-spec.pages.dev#encryption",
+  "suite": "connect-spec/jwe-envelopes",
+  "spec": "https://connect-spec.enbox.id#encryption",
   "description": "Deterministic 5-part Compact JWE (XC20P) vectors across all 3 Connect channel pairs (6 envelopes): Relay dir request + ECDH-ES response (apu + walletEpk.x apv), Popup ECDH-ES request (apv) + response (apu), and Same-Device Redirect dir request + ECDH-ES response (apu + responseSecret HKDF). Every response carries a verified Owner Authentication Proof over its paired request_hash.",
   "vectors": [
     {

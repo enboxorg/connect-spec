@@ -30,13 +30,15 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         continue-on-error: true
         with:
+          wranglerVersion: '4'
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages project create web5-connect-spec --production-branch=main
+          command: pages project create connect-spec --production-branch=main
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
+          wranglerVersion: '4'
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy ./spec --project-name=web5-connect-spec --commit-dirty=true
+          command: pages deploy ./spec --project-name=connect-spec --commit-dirty=true

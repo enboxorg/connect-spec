@@ -1,6 +1,6 @@
 {
-  "suite": "web5-connect-spec/sas-verification",
-  "spec": "https://web5-connect-spec.pages.dev#pre-approval-sas-verification",
+  "suite": "connect-spec/sas-verification",
+  "spec": "https://connect-spec.enbox.id#pre-approval-sas-verification",
   "description": "Deterministic pre-approval ECDH Short Authentication String (SAS) 3-of-9 verification vectors (X25519 + HKDF-SHA-256 over uint32be length-prefixed transcript fields and SHA-256(requestJwe) salt).",
   "hkdfInfoPrefix": "enbox/connect/v2/sas",
   "symbolCount": 3,

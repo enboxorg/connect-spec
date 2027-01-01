@@ -1,6 +1,6 @@
 {
-  "suite": "web5-connect-spec/owner-authentication-proof",
-  "spec": "https://web5-connect-spec.pages.dev#owner-authentication-proofs",
+  "suite": "connect-spec/owner-authentication-proof",
+  "spec": "https://connect-spec.enbox.id#owner-authentication-proofs",
   "description": "Offline-verifiable Owner Authentication Proofs across EdDSA (Ed25519), ES256K (secp256k1), and ES256 (P-256), plus clock-skew/expiry boundaries and context-mismatch failure.",
   "vectors": [
     {
