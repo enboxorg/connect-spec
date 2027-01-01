@@ -1,5 +1,5 @@
 {
-  "name": "@enbox/web5-connect-spec",
+  "name": "@enbox/connect-spec",
   "private": true,
   "scripts": {
     "render": "node -e \"require('spec-up')({ nowatch: true })\"",

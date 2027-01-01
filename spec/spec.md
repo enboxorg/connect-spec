@@ -5,23 +5,23 @@ Enbox Connect Protocol
 **Specification Status:** Draft
 
 **Latest Draft:**
-  https://web5-connect-spec.pages.dev
+  https://connect-spec.enbox.id
 <!-- -->
 
 **Editors:**
 ~ [Liran Cohen](https://www.linkedin.com/in/itsliran/) (Enbox)
 
 **Participate:**
-~ [GitHub repo](https://github.com/enboxorg/web5-connect-spec)
-~ [File a bug](https://github.com/enboxorg/web5-connect-spec/issues)
-~ [Commit history](https://github.com/enboxorg/web5-connect-spec/commits/main)
+~ [GitHub repo](https://github.com/enboxorg/connect-spec)
+~ [File a bug](https://github.com/enboxorg/connect-spec/issues)
+~ [Commit history](https://github.com/enboxorg/connect-spec/commits/main)
 
 ------------------------------------
 
 ## Abstract
 
 The Enbox Connect Protocol is how an application asks a user's wallet for
-access to the user's [Decentralized Web Node](https://dwn-spec.pages.dev), and
+access to the user's [Decentralized Web Node](https://dwn-spec.enbox.id), and
 how the wallet answers.
 
 An application can ask for three things:
@@ -46,14 +46,13 @@ ciphertext transits the relay; or directly between two browser windows, with
 ## Status of This Document
 
 Enbox Connect Protocol is a _DRAFT_ specification under development by
-[Enbox](https://enbox.org). Earlier drafts were titled "Web5 Connect
-Protocol". It is a companion to the
-[DWN specification](https://dwn-spec.pages.dev), the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev), and the
-[DWN Sync Protocol](https://dwn-sync-spec.pages.dev).
+[Enbox](https://enbox.id). It is a companion to the
+[DWN specification](https://dwn-spec.enbox.id), the
+[DWN Transport Protocol](https://dwn-transport-spec.enbox.id), and the
+[DWN Sync Protocol](https://dwn-sync-spec.enbox.id).
 
 The specification will be updated to incorporate feedback. We encourage reviewers
-to submit [GitHub Issues](https://github.com/enboxorg/web5-connect-spec/issues)
+to submit [GitHub Issues](https://github.com/enboxorg/connect-spec/issues)
 as the means by which to communicate feedback and contributions.
 
 The key words "****MUST****", "****MUST NOT****", "****REQUIRED****",
@@ -87,7 +86,7 @@ read either.
 [[def:Permission Grant, Permission Grants]]
 ~ A DWN record by which a DID authorizes another DID to act on its node, for a
 stated scope and time. Defined in the
-[DWN specification](https://dwn-spec.pages.dev).
+[DWN specification](https://dwn-spec.enbox.id).
 
 [[def:Delegated Grant]]
 ~ A [[ref:Permission Grant]] with `delegated: true`. Its holder signs messages
@@ -227,7 +226,7 @@ See [Browser Popup `postMessage` Transport](#browser-popup-postmessage-transport
 
 A [[ref:Relay]] is a small HTTP service with nine routes under one base URL,
 here written `/connect`. A DWN server may host one (see the
-[DWN Transport Protocol](https://dwn-transport-spec.pages.dev)).
+[DWN Transport Protocol](https://dwn-transport-spec.enbox.id)).
 
 It keeps five kinds of entries, each for **600 seconds**: an encrypted
 request (by assigned request ID), a request-claimed boolean, a wallet's
@@ -1130,14 +1129,14 @@ For each requested module, the wallet makes sure the owner's nodes have it
 installed. Whenever a module requires key agreement (`encryptionRequired: true`
 on any type, or `$role: true` on any path in `structure`), the wallet derives
 the owner's module and path keys as the
-[DWN specification](https://dwn-spec.pages.dev#module-keys) defines and injects
+[DWN specification](https://dwn-spec.enbox.id#module-keys) defines and injects
 `$keyAgreement` onto **both** top-level `definition.$keyAgreement` **and every
 non-`$ref` rule set in `structure`**. Before installation, the prepared
 definition ****MUST**** satisfy all DWN `ModulesConfigure` validation rules
 (including required `$keyAgreement` keys).
 
 Two definitions have the same *authored policy* when they match under
-[Module Policy Equality](https://dwn-spec.pages.dev#module-policy-equality) in
+[Module Policy Equality](https://dwn-spec.enbox.id#module-policy-equality) in
 the DWN specification.
 
 | Installed on the owner's node | The wallet |
@@ -1184,7 +1183,7 @@ they do not hold authorizes nothing.
 ### Grant Keys (required)
 
 A grant conveys authority (see
-[Grant Key Coverage](https://dwn-spec.pages.dev#grant-key-coverage) in the DWN
+[Grant Key Coverage](https://dwn-spec.enbox.id#grant-key-coverage) in the DWN
 specification) but no decryption keys. For each session grant **without a
 `contextId` restriction** on a module that requires key agreement
 (`encryptionRequired: true` on any type, or `$role: true` on any path), the
@@ -1298,7 +1297,7 @@ as the DWN specification defines:
 
 An unscoped `Messages`/`Read` grant permits full sync. A whole-module grant
 permits sync of that module, including its related permission and encryption
-records. Follow [Sync Scopes](https://dwn-sync-spec.pages.dev#sync-scopes) in
+records. Follow [Sync Scopes](https://dwn-sync-spec.enbox.id#sync-scopes) in
 the DWN Sync Protocol when choosing modules and their dependencies. A grant
 restricted to a path or context does not authorize a full or module-set
 replica. Expired or revoked grants allow nothing.
@@ -1306,7 +1305,7 @@ replica. Expired or revoked grants allow nothing.
 All session grants from the same approval share a `connectSession.id`.
 Companion revocation grants omit `connectSession`. Grant enforcement
 ****MUST**** follow
-[Evaluating and Revoking Grants](https://dwn-spec.pages.dev#evaluating-and-revoking-grants)
+[Evaluating and Revoking Grants](https://dwn-spec.enbox.id#evaluating-and-revoking-grants)
 in the DWN specification; `connectSession.expiresAt` is display metadata and
 ****MUST NOT**** be used for authorization decisions. Clients tracking multiple
 approvals for display may group grants by `connectSession.id` and prefer the
@@ -1579,7 +1578,7 @@ When module A `uses` module B, listing module B with `permissionScopes: []`
 instructs the wallet to install module B without issuing grants for it.
 Delegated sync of module A, however, requires `Messages`/`Read` coverage
 across transitive `uses` dependencies (see
-[DWN Sync Protocol](https://dwn-sync-spec.pages.dev)). The application
+[DWN Sync Protocol](https://dwn-sync-spec.enbox.id)). The application
 ****SHOULD**** therefore request `Messages`/`Read` (and any needed read scopes)
 for module B, subject to wallet approval, or delegated sync for module A cannot
 be established.
@@ -1646,17 +1645,17 @@ Deterministic JSON test vectors for Connect canonical JSON profile
 `request_hash` digests, 5-part Compact JWE (`XC20P`) envelopes across Connect
 channels, pre-approval ECDH SAS symbol derivation, and offline-verifiable
 Owner Authentication Proofs live in
-[`test-vectors/`](https://github.com/enboxorg/web5-connect-spec/tree/main/test-vectors).
+[`test-vectors/`](https://github.com/enboxorg/connect-spec/tree/main/test-vectors).
 
 ## References
 
-[DWN Specification](https://dwn-spec.pages.dev)
+[DWN Specification](https://dwn-spec.enbox.id)
 ~ Enbox Decentralized Web Node Specification.
 
-[DWN Transport Protocol Specification](https://dwn-transport-spec.pages.dev)
+[DWN Transport Protocol Specification](https://dwn-transport-spec.enbox.id)
 ~ Enbox Decentralized Web Node Transport Protocol Specification.
 
-[DWN Sync Protocol Specification](https://dwn-sync-spec.pages.dev)
+[DWN Sync Protocol Specification](https://dwn-sync-spec.enbox.id)
 ~ Enbox Decentralized Web Node Sync Protocol Specification.
 
 [[spec]]

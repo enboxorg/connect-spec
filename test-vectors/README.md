@@ -1,7 +1,7 @@
 # Enbox Connect Protocol Test Vectors
 
 Language-agnostic, deterministic JSON conformance test vectors for the
-[Enbox Connect Protocol Specification](https://web5-connect-spec.pages.dev).
+[Enbox Connect Protocol Specification](https://connect-spec.enbox.id).
 
 All signing and owner DIDs use offline `did:jwk` identities from
 [`dwn-spec/test-vectors/identities.json`](https://github.com/enboxorg/dwn-spec/blob/main/test-vectors/identities.json)
